@@ -20,7 +20,7 @@ Requires ADR-0002, ADR-0005, ADR-0007, ADR-0011, and DECISIONS.md v2 to change.
 | `pkg/flavor` | `rule` / `none`; `ai` is an error |
 | `pkg/render` | HTML bytes from Dependencies |
 | `internal/pipeline` | parse → fetch → stats → flavor |
-| `internal/cli` | `scan`, `check`, flags, exit codes |
+| `internal/cli` | `scan`, `check`, `doctor`, flags, exit codes |
 | `internal/mcp` | `list_deck`, `get_card`, `check_deck`, `render_deck` |
 | `cmd/depdeck` | Wiring only |
 | `pkg/render/templates/` | deck.html, embedded via go:embed |
@@ -90,7 +90,7 @@ Requires ADR-0008 to change.
 
 ## CLI surface
 
-Commands: `scan [path]`, `check [path]`, and `mcp`. Path is optional for `scan` and `check`. Without it, use the current directory and read its `package.json`. A supplied path can name `package.json` or its directory. A missing or invalid manifest returns exit `2`. `depdeck --version` and `depdeck version` print the build version. `depdeck mcp` starts the stdio MCP server and takes no arguments.
+Commands: `scan [path]`, `check [path]`, `doctor`, and `mcp`. Path is optional for `scan` and `check`. Without it, use the current directory and read its `package.json`. A supplied path can name `package.json` or its directory. A missing or invalid manifest returns exit `2`. `doctor` reports the embedded Go runtime, executable path lookup, and cache directory status as advisory local diagnostics. It does not contact npm, write files, create the cache directory, or change permissions; Windows ACL permissions are not inspected. `depdeck --version` and `depdeck version` print the build version. `depdeck mcp` starts the stdio MCP server and takes no arguments.
 
 Flags for `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache`. `scan` also accepts `--out` (default `deck.html` next to that `package.json`; `-` writes HTML to stdout).
 
@@ -192,5 +192,9 @@ One seam: `pipeline.Run` and `pipeline.Check` return `[]Dependency` / `CheckData
 Parser negative: `testdata/workspace/` root vs nested `package.json` — only root Roster names.
 
 Render: call `Render` twice; `bytes.Equal`.
+
+`doctor` tests override the cache base and assert that diagnostics do not create
+it or call the registry. Permission wording is tested for Unix, Windows, and
+other platform cases; Windows ACLs are not inferred from portable mode bits.
 
 Requires ADR-0001, ADR-0004, ADR-0006, ADR-0011.

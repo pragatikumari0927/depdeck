@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/internal/pipeline"
@@ -23,6 +26,7 @@ import (
 const usage = `Usage:
   depdeck scan [flags] [path]   Build an HTML Deck or write JSON.
   depdeck check [flags] [path]  Check direct dependencies against the default policy.
+  depdeck doctor                Show local, read-only setup diagnostics.
   depdeck mcp                   Start the MCP server over standard input and output.
 
 If you omit path, depdeck reads package.json in the current directory.
@@ -48,6 +52,17 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	if args[0] == "--version" || args[0] == "version" {
 		_, _ = fmt.Fprintln(stdout, "depdeck "+types.BuildVersion)
 		return 0
+	}
+	if args[0] == "doctor" {
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+			_, _ = fmt.Fprintln(stdout, "Usage: depdeck doctor\nShow local setup details in read-only mode. It does not write files or contact npm. Results are advisory.")
+			return 0
+		}
+		if len(args) != 1 {
+			_, _ = fmt.Fprintln(stderr, "depdeck doctor takes no arguments. Run depdeck doctor --help for usage.")
+			return 2
+		}
+		return runDoctor(stdout)
 	}
 	command := args[0]
 	if command != "scan" && command != "check" {
@@ -185,6 +200,65 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	}
 	_, _ = fmt.Fprintf(stderr, "Wrote %s (%d cards)\n", target, len(deps))
 	return 0
+}
+
+func runDoctor(stdout io.Writer) int {
+	_, _ = fmt.Fprintln(stdout, "depdeck local diagnostics (advisory; read-only)")
+	_, _ = fmt.Fprintf(stdout, "Go runtime (embedded): %s\n", runtime.Version())
+	_, _ = fmt.Fprintf(stdout, "Build version: %s\n", types.BuildVersion)
+
+	executable, err := os.Executable()
+	if err != nil {
+		_, _ = fmt.Fprintf(stdout, "Executable: unavailable (%s)\n", err)
+		_, _ = fmt.Fprintln(stdout, "PATH lookup: not checked")
+	} else {
+		_, _ = fmt.Fprintf(stdout, "Executable: %s\n", executable)
+		pathExecutable, lookupErr := exec.LookPath(filepath.Base(executable))
+		if lookupErr != nil {
+			_, _ = fmt.Fprintln(stdout, "PATH lookup: not found; an MCP client may need the absolute executable path or an updated PATH.")
+		} else if sameExecutable(executable, pathExecutable) {
+			_, _ = fmt.Fprintf(stdout, "PATH lookup: this executable is available at %s\n", pathExecutable)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "PATH lookup: command resolves to a different executable at %s\n", pathExecutable)
+		}
+	}
+
+	store, err := cache.New("")
+	if err != nil {
+		_, _ = fmt.Fprintf(stdout, "Cache directory: unavailable (%s)\n", err)
+		return 0
+	}
+	info, err := os.Stat(store.Root)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		_, _ = fmt.Fprintf(stdout, "Cache directory: %s (not created yet; doctor does not create it)\n", store.Root)
+	case err != nil:
+		_, _ = fmt.Fprintf(stdout, "Cache directory: %s (could not inspect: %s)\n", store.Root, err)
+	case !info.IsDir():
+		_, _ = fmt.Fprintf(stdout, "Cache directory: %s (path exists but is not a directory)\n", store.Root)
+	default:
+		_, _ = fmt.Fprintf(stdout, "Cache directory: %s (directory exists; %s)\n", store.Root, cachePermissionNote(info.Mode().Perm(), runtime.GOOS))
+	}
+	return 0
+}
+
+func cachePermissionNote(mode os.FileMode, goos string) string {
+	if goos == "windows" {
+		return "Windows ACL permissions are not inspected"
+	}
+	if goos == "linux" || goos == "darwin" || strings.Contains(goos, "bsd") {
+		if mode&0o077 == 0 {
+			return fmt.Sprintf("Unix mode %04o is owner-only", mode.Perm())
+		}
+		return fmt.Sprintf("Unix mode %04o grants group/other access; doctor does not change it", mode.Perm())
+	}
+	return "portable permissions not evaluated"
+}
+
+func sameExecutable(first, second string) bool {
+	firstInfo, firstErr := os.Stat(first)
+	secondInfo, secondErr := os.Stat(second)
+	return firstErr == nil && secondErr == nil && os.SameFile(firstInfo, secondInfo)
 }
 
 func reportAssessmentError(stderr io.Writer, err error) {
