@@ -111,20 +111,20 @@ func TestDoctorHelpAndArguments(t *testing.T) {
 	}
 }
 
-func TestDoctorDistinguishesAnotherPATHExecutable(t *testing.T) {
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestDoctorLooksUpDepdeckRegardlessOfRunningFilename(t *testing.T) {
 	pathDir := t.TempDir()
-	pathCopy := filepath.Join(pathDir, filepath.Base(executable))
+	commandName := "depdeck"
+	if runtime.GOOS == "windows" {
+		commandName += ".exe"
+		t.Setenv("PATHEXT", ".EXE")
+		t.Setenv("LOCALAPPDATA", t.TempDir())
+	}
+	// The running file is the Go test binary, whose name differs from depdeck.
+	pathCopy := filepath.Join(pathDir, commandName)
 	if err := os.WriteFile(pathCopy, []byte("not an executable; lookup only checks the path"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", pathDir)
-	if runtime.GOOS == "windows" {
-		t.Setenv("LOCALAPPDATA", t.TempDir())
-	}
 	var stdout, stderr bytes.Buffer
 	if code := Run(t.Context(), []string{"doctor"}, pipeline.Options{}, &stdout, &stderr); code != 0 {
 		t.Fatalf("doctor exit = %d, stderr = %q", code, stderr.String())

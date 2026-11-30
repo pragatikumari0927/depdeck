@@ -213,7 +213,7 @@ func runDoctor(stdout io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, "PATH lookup: not checked")
 	} else {
 		_, _ = fmt.Fprintf(stdout, "Executable: %s\n", executable)
-		pathExecutable, lookupErr := exec.LookPath(filepath.Base(executable))
+		pathExecutable, lookupErr := exec.LookPath("depdeck")
 		if lookupErr != nil {
 			_, _ = fmt.Fprintln(stdout, "PATH lookup: not found; an MCP client may need the absolute executable path or an updated PATH.")
 		} else if sameExecutable(executable, pathExecutable) {
