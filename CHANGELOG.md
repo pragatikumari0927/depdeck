@@ -5,10 +5,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
-These entries are prepared for v1.1.0 and are not published. The latest
-published release remains v1.0.0. Target publication date: 2026-11-25.
-If publication slips, record the actual publication date when the version
-heading is added. See the [v1.1.0 release notes](RELEASE_NOTES.md).
+These entries describe the unpublished v1.1.0 candidate. The latest published
+release is v1.0.0. The original target date of 2026-11-25 passed. Use the actual
+publication date when adding the version heading. See the
+[v1.1.0 release notes](RELEASE_NOTES.md).
 
 ### Added
 
@@ -21,6 +21,9 @@ heading is added. See the [v1.1.0 release notes](RELEASE_NOTES.md).
   original fallback for other names. Keep artwork separate from Rarity (#68).
 - Add offline Chromium regression coverage for the generated Pixel Archive
   (#65, #69).
+- Read resolved versions for direct dependencies from the root npm
+  `package-lock.json` (formats 1–3). Keep the manifest's declared versions and
+  Card membership (#107).
 
 ### Changed
 
@@ -39,6 +42,11 @@ heading is added. See the [v1.1.0 release notes](RELEASE_NOTES.md).
 ### Fixed
 
 - Return `data.dependencies: []` for empty Checks in CLI JSON and MCP (#38).
+- Normalize the version reported by future tagged Go module installs to match
+  the archives and Homebrew, starting with `1.1.0`. The release verifier still
+  accepts the published `v1.0.0` Go install with its original identity (#92).
+- Show missing weekly download counts as unknown and keep a valid count of
+  zero as Common (#108).
 - Treat null, empty, and whitespace-only manifest versions as unsupported
   declarations instead of selecting an unrelated latest release. Standalone
   `get_card` lookups still use the latest npm version.
