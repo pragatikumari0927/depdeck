@@ -53,7 +53,7 @@ Checkable against `pkg/types`. JSON names:
 - `tag`: `dependencies` | `devDependencies` | `optionalDependencies`.
 - `rarity`: `Common` | `Rare` | `Epic` | `Legendary` or omitted.
 - `flavor_source`: `rule_full` | `rule_name_only` or omitted.
-- FetchError: `source`, `kind`, `detail`. `source` is always `"npm"` in v1. `kind`: `not_found` | `timeout` | `rate_limit` | `network` | `parse`. Go representation is a string field with exported constants; SPEC enum lists the permitted values.
+- FetchError: `source`, `kind`, `detail`. `source` is always `"npm"` in v1. `kind` uses the Go type `FetchKind` and encodes as one of these JSON strings: `not_found`, `timeout`, `rate_limit`, `network`, or `parse`.
 - Empty Rarity is not Common.
 - Check data contains `pass`, `flagged`, `reason`, `policy`, and the full assessed `dependencies` list.
 - Standalone MCP Card output contains npm facts and errors. It omits project-only `version`, `tag`, and `resolved_version`.
