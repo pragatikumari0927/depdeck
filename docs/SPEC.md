@@ -53,7 +53,7 @@ Checkable against `pkg/types`. JSON names:
 - `tag`: `dependencies` | `devDependencies` | `optionalDependencies`.
 - `rarity`: `Common` | `Rare` | `Epic` | `Legendary` or omitted.
 - `flavor_source`: `rule_full` | `rule_name_only` or omitted.
-- FetchError: `source`, `kind`, `detail`. `source` is always `"npm"` in v1. `kind`: `not_found` | `timeout` | `rate_limit` | `network` | `parse`. Go representation is a string field with exported constants; SPEC enum lists the permitted values.
+- FetchError: `source`, `kind`, `detail`. `source` is always `"npm"` in v1. `kind` uses the Go type `FetchKind` and encodes as one of these JSON strings: `not_found`, `timeout`, `rate_limit`, `network`, or `parse`.
 - Empty Rarity is not Common.
 - Check data contains `pass`, `flagged`, `reason`, `policy`, and the full assessed `dependencies` list.
 - Standalone MCP Card output contains npm facts and errors. It omits project-only `version`, `tag`, and `resolved_version`.
@@ -149,7 +149,7 @@ Requires ADR-0002, ADR-0011.
 
 ## Registry
 
-For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version`; leave `resolved_version` empty. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
+For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version` and any lockfile pin in `resolved_version`. The registry lookup neither uses nor sets `resolved_version`. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
 
 Stream successful npm metadata JSON and retain only the fields used for version selection, license, and last_publish. Bound the bytes read from a metadata response to 128 MiB and the retained metadata document to 32 MiB. Bound downloads response bodies to 256 KiB. Classify non-200 responses by status without reading their bodies. A 304 refreshes a valid stale metadata entry. Reject cross-origin and scheme-changing redirects, and allow at most ten same-origin redirects.
 

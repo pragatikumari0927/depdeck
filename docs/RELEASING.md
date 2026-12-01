@@ -47,9 +47,16 @@ Keep it disposable and verify its path before any cleanup.
 Preview Conventional Commits since the latest tag with
 `git-cliff --config cliff.toml --unreleased`. Use the preview to update the
 curated **Unreleased** entries in [CHANGELOG.md](../CHANGELOG.md). For the
-approved release, record its version and publication date. The v1.1.0 target
-date is 2026-11-25; update it if publication slips. Preserve the existing
-released sections.
+approved release, record its version and actual publication date. The original
+v1.1.0 target date of 2026-11-25 passed. Preserve the existing released sections.
+
+For a tagged v1.1.0 Go install, the module version in build metadata is
+`v1.1.0` and the application reports `1.1.0`, like the archives and Homebrew.
+The Go job in the [public install workflow](../.github/workflows/public-release-installs.yml)
+checks the embedded module path, module version, compiler, and application
+version. Enter the published tag explicitly when dispatching the workflow.
+The verifier recognizes the historical `v1.0.0` application identity only for
+the official v1.0.0 Go module install.
 
 ## Source-built Homebrew formula
 

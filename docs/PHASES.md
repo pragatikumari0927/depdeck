@@ -31,6 +31,8 @@ passed on that closure commit.
   Notices, deterministic package artwork, and the `render_deck` MCP tool.
 - CLI and MCP wording, empty Check results, and manifest version selection
   have focused regressions. The assessment and JSON/MCP contracts remain stable.
+- npm lockfiles can supply direct resolved versions. Cards distinguish missing
+  weekly download counts from zero.
 - New Unix cache directories use owner-only permissions. Release archives
   include the Vite artwork attribution, MIT license, and trademark disclaimer.
 - Browser regression coverage checks generated HTML offline in Chromium.
@@ -41,9 +43,9 @@ passed on that closure commit.
 Before creating a v1.1.0 tag, run release preflight on the exact commit that
 will receive the tag and retain the workflow URL in the release record.
 
-The [changelog](../CHANGELOG.md) keeps the prepared v1.1.0 entries under
-Unreleased, with a target publication date of 2026-11-25. If publication
-slips, record the actual date when the version heading is added. The
+The [changelog](../CHANGELOG.md) keeps the v1.1.0 entries under Unreleased.
+The original target date of 2026-11-25 passed. Record the actual publication
+date when adding the version heading. The
 [v1.1.0 release notes](../RELEASE_NOTES.md) describe the prepared release.
 Follow the [release guide](RELEASING.md) for artifact preparation. Tagging,
 publication, and the Homebrew tap update require separate approval.
