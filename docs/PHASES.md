@@ -56,10 +56,15 @@ These ideas have no assigned release version.
 
 - AI-generated Flavor. `rule` and `none` are supported. The `ai` flag still
   returns an error.
-- Individual Card PNG export, an `install_size` stat, and a `depdeck doctor`
-  command for local configuration diagnostics.
+- Individual Card PNG export and an `install_size` stat.
 - GitHub enrichment, additional ecosystems, Yarn and pnpm lockfile support,
   `depdeck battle` for Deck comparison, workspace traversal, and graph analysis.
+
+## Local diagnostics
+
+`depdeck doctor` reports the embedded Go runtime, the executable on PATH, and
+the cache directory. It runs locally and leaves the project and cache intact.
+The command is intended for a release after v1.1.0.
 
 ## Contributing
 

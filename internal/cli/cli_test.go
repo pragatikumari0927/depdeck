@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -67,6 +68,125 @@ func TestCLIRejectsAIAndConflictingOutputs(t *testing.T) {
 	}
 }
 
+func TestDoctorIsReadOnlyLocalAndAdvisory(t *testing.T) {
+	cacheBase := t.TempDir()
+	switch runtime.GOOS {
+	case "windows":
+		t.Setenv("LOCALAPPDATA", cacheBase)
+	case "darwin", "ios":
+		t.Setenv("HOME", cacheBase)
+		cacheBase = filepath.Join(cacheBase, "Library", "Caches")
+	case "plan9":
+		t.Setenv("home", cacheBase)
+		cacheBase = filepath.Join(cacheBase, "lib", "cache")
+	default:
+		t.Setenv("XDG_CACHE_HOME", cacheBase)
+	}
+	cachePath := filepath.Join(cacheBase, "depdeck")
+	t.Setenv("PATH", "")
+
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"doctor"}, pipeline.Options{Registry: missingRegistry{}}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+	output := stdout.String()
+	for _, want := range []string{
+		"depdeck local diagnostics",
+		"Go runtime (embedded):",
+		"Executable:",
+		"PATH lookup: not found",
+		"Cache directory: " + cachePath + " (not created",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("doctor output missing %q: %s", want, output)
+		}
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("doctor wrote diagnostics to stderr: %q", stderr.String())
+	}
+	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
+		t.Fatalf("doctor created cache directory %q: %v", cachePath, err)
+	}
+}
+
+func TestDoctorHelpAndArguments(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"doctor", "--help"}, pipeline.Options{}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor help exit = %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "read-only") || !strings.Contains(stdout.String(), "contact npm") {
+		t.Fatalf("doctor help does not explain its limits: %s", stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run(t.Context(), []string{"doctor", "--repair"}, pipeline.Options{}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "takes no arguments") {
+		t.Fatalf("invalid doctor args: exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestDoctorLooksUpDepdeckRegardlessOfRunningFilename(t *testing.T) {
+	pathDir := t.TempDir()
+	commandName := "depdeck"
+	if runtime.GOOS == "windows" {
+		commandName += ".exe"
+		t.Setenv("PATHEXT", ".EXE")
+		t.Setenv("LOCALAPPDATA", t.TempDir())
+	}
+	// The running file is the Go test binary, whose name differs from depdeck.
+	pathCopy := filepath.Join(pathDir, commandName)
+	if err := os.WriteFile(pathCopy, []byte("not an executable; lookup only checks the path"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", pathDir)
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"doctor"}, pipeline.Options{}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor exit = %d, stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "PATH lookup: command resolves to a different executable at "+pathCopy) {
+		t.Fatalf("doctor did not identify the different PATH executable: %s", stdout.String())
+	}
+}
+
+func TestDoctorReportsExistingCacheWithoutClaimingWindowsACLs(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows ACL reporting is platform-specific")
+	}
+	cacheBase := t.TempDir()
+	t.Setenv("LOCALAPPDATA", cacheBase)
+	cachePath := filepath.Join(cacheBase, "depdeck")
+	if err := os.Mkdir(cachePath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"doctor"}, pipeline.Options{}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor exit = %d, stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Windows ACL permissions are not inspected") {
+		t.Fatalf("doctor made an unsupported Windows permission claim: %s", stdout.String())
+	}
+}
+
+func TestDoctorCachePermissionNotes(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		mode os.FileMode
+		goos string
+		want string
+	}{
+		{"linux_private", 0o700, "linux", "Unix mode 0700 is owner-only"},
+		{"macos_shared", 0o755, "darwin", "Unix mode 0755 grants group/other access"},
+		{"freebsd_private", 0o700, "freebsd", "Unix mode 0700 is owner-only"},
+		{"windows_acl", 0o700, "windows", "Windows ACL permissions are not inspected"},
+		{"other_platform", 0o700, "plan9", "portable permissions not evaluated"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := cachePermissionNote(test.mode, test.goos); !strings.Contains(got, test.want) {
+				t.Fatalf("permission note = %q, want it to contain %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestHelpAndUsageStreams(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -76,7 +196,7 @@ func TestHelpAndUsageStreams(t *testing.T) {
 		want   []string
 		omit   string
 	}{
-		{"help", []string{"--help"}, 0, false, []string{"depdeck scan [flags] [path]", "package.json in the current directory", "Try depdeck scan to build your first Deck."}, ""},
+		{"help", []string{"--help"}, 0, false, []string{"depdeck scan [flags] [path]", "depdeck doctor", "package.json in the current directory", "Try depdeck scan to build your first Deck."}, ""},
 		{"no_args", nil, 2, true, []string{"depdeck scan [flags] [path]", "depdeck mcp"}, ""},
 		{"scan_help", []string{"scan", "--help"}, 0, true, []string{"Usage: depdeck scan [flags] [path]", "Put flags before the path.", "This mode skips the HTML Deck.", "deck.html beside package.json", "Special Moves", "Skip reading and writing the local npm cache."}, ""},
 		{"check_help", []string{"check", "-h"}, 0, true, []string{"Usage: depdeck check [flags] [path]", "Write assessment JSON to standard output."}, "-out"},
