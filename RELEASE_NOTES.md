@@ -26,6 +26,13 @@ Vite attribution and MIT license in `THIRD_PARTY_NOTICES.txt`.
   publish-age and license-declaration policy results without treating them as
   vulnerability findings.
 - Empty Checks now return an empty dependencies array in CLI JSON and MCP.
+- The root npm lockfile can supply a resolved version for a direct dependency.
+  The Card still shows the version declared in `package.json` and uses that
+  declaration to select which npm metadata to assess.
+- Missing weekly download counts produce Unknown Rarity. A count of zero
+  remains a valid Common result when the lookup succeeds.
+- For v1.1.0, tagged Go installs, release archives, and Homebrew binaries report
+  the same version, `1.1.0`, in the CLI, CLI JSON, and MCP.
 - New Unix cache directories use owner-only permissions. Existing directories
   and cache contents are left as they are.
 - Offline Chromium browser regression checks cover filtering, layout, scaling,
