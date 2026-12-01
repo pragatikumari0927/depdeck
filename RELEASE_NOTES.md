@@ -1,9 +1,5 @@
 # Depdeck v1.1.0
 
-**Prepared, not published.** These notes describe the prepared v1.1.0
-release. They are not a published GitHub release. The latest published
-release remains [v1.0.0](https://github.com/pragatikumari0927/depdeck/releases/tag/v1.0.0).
-
 These notes cover changes since the
 [published v1.0.0 release](https://github.com/pragatikumari0927/depdeck/releases/tag/v1.0.0).
 This release adds Pixel Archive, a self-contained HTML Deck with an offline
@@ -25,6 +21,9 @@ Vite attribution and MIT license in `THIRD_PARTY_NOTICES.txt`.
   `render_deck` creates the canonical HTML Deck. The assessment tools explain
   publish-age and license-declaration policy results without treating them as
   vulnerability findings.
+- Run `depdeck doctor` to see the embedded Go version, which executable the
+  current PATH resolves, and the cache directory. It runs offline and leaves
+  project and cache files intact.
 - Empty Checks now return an empty dependencies array in CLI JSON and MCP.
 - The root npm lockfile can supply a resolved version for a direct dependency.
   The Card still shows the version declared in `package.json` and uses that
