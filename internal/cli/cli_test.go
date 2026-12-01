@@ -70,11 +70,19 @@ func TestCLIRejectsAIAndConflictingOutputs(t *testing.T) {
 
 func TestDoctorIsReadOnlyLocalAndAdvisory(t *testing.T) {
 	cacheBase := t.TempDir()
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		t.Setenv("LOCALAPPDATA", cacheBase)
-	} else {
+	case "darwin", "ios":
+		t.Setenv("HOME", cacheBase)
+		cacheBase = filepath.Join(cacheBase, "Library", "Caches")
+	case "plan9":
+		t.Setenv("home", cacheBase)
+		cacheBase = filepath.Join(cacheBase, "lib", "cache")
+	default:
 		t.Setenv("XDG_CACHE_HOME", cacheBase)
 	}
+	cachePath := filepath.Join(cacheBase, "depdeck")
 	t.Setenv("PATH", "")
 
 	var stdout, stderr bytes.Buffer
@@ -82,7 +90,13 @@ func TestDoctorIsReadOnlyLocalAndAdvisory(t *testing.T) {
 		t.Fatalf("doctor exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 	}
 	output := stdout.String()
-	for _, want := range []string{"depdeck local diagnostics", "Go runtime (embedded):", "Executable:", "PATH lookup: not found", "Cache directory:", "not created"} {
+	for _, want := range []string{
+		"depdeck local diagnostics",
+		"Go runtime (embedded):",
+		"Executable:",
+		"PATH lookup: not found",
+		"Cache directory: " + cachePath + " (not created",
+	} {
 		if !strings.Contains(output, want) {
 			t.Errorf("doctor output missing %q: %s", want, output)
 		}
@@ -90,7 +104,6 @@ func TestDoctorIsReadOnlyLocalAndAdvisory(t *testing.T) {
 	if stderr.Len() != 0 {
 		t.Fatalf("doctor wrote diagnostics to stderr: %q", stderr.String())
 	}
-	cachePath := filepath.Join(cacheBase, "depdeck")
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("doctor created cache directory %q: %v", cachePath, err)
 	}

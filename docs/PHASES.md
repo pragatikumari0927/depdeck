@@ -60,13 +60,11 @@ These ideas have no assigned release version.
 - GitHub enrichment, additional ecosystems, Yarn and pnpm lockfile support,
   `depdeck battle` for Deck comparison, workspace traversal, and graph analysis.
 
-## v1.2.0 development
+## Local diagnostics
 
-The v1.2.0 development line adds `depdeck doctor` for local runtime,
-executable lookup, and cache-directory diagnostics. It is read-only and does
-not contact npm. The published v1.0.0 binaries do not include this command.
-A future release must include only changes merged to `main` and pass
-exact-commit preflight.
+`depdeck doctor` reports the embedded Go runtime, the executable on PATH, and
+the cache directory. It runs locally and leaves the project and cache intact.
+The command is intended for a release after v1.1.0.
 
 ## Contributing
 
