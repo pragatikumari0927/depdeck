@@ -20,47 +20,25 @@ the project.
 
 ## Install depdeck first
 
-Choose a [published archive](https://github.com/pragatikumari0927/depdeck/releases/tag/v1.0.0)
-or use Go to install the published v1.0.0 executable. If you need Go, follow
-the [official Go installation guide](https://go.dev/doc/install) and use a
-patched toolchain.
-For current source builds, see the [README source install](../../README.md#try-the-pixel-archive-from-main).
+Choose a [v1.1.0 archive](https://github.com/pragatikumari0927/depdeck/releases/tag/v1.1.0),
+install through [Homebrew](../../README.md#install-v110), or use a patched Go
+toolchain. If you need Go, follow the
+[official Go installation guide](https://go.dev/doc/install).
 
 ```sh
 go version
-go install github.com/pragatikumari0927/depdeck/cmd/depdeck@v1.0.0
-```
-
-The v1.1.0 release is prepared but not published. After it appears on the
-[releases page](https://github.com/pragatikumari0927/depdeck/releases), its MCP
-server will include `render_deck` alongside the three assessment tools. Use
-its archive or install the versioned executable with:
-
-```sh
 go install github.com/pragatikumari0927/depdeck/cmd/depdeck@v1.1.0
 ```
 
-The Homebrew tap will also provide v1.1.0 after its formula is published. Until
-then, the command above is a future install instruction; v1.0.0 remains the
-available release. The source-build steps below provide the Pixel Archive MCP
-renderer before the release is published.
+The v1.1.0 server exposes `list_deck`, `get_card`, `check_deck`, and
+`render_deck`. If your client still shows only the first three tools, it may
+be launching the older v1.0.0 executable. Check the path in its `command`
+setting and run that executable with `--version`. Point the client at the
+updated executable and restart it. Review the scope before changing a
+shared client configuration.
 
-The published **v1.0.0** server exposes `list_deck`, `get_card`, and
-`check_deck`. Its CLI generates the earlier Card design, and its MCP server
-has no HTML-rendering tool. To use the Pixel Archive renderer through MCP,
-build the executable from current `main`:
-
-```sh
-git clone https://github.com/pragatikumari0927/depdeck.git
-cd depdeck
-git switch main
-go install ./cmd/depdeck
-```
-
-Point the MCP client's `command` at this newly installed executable, then
-restart the client. Check its resolved executable path and tool inventory if
-it still shows only the three v1.0.0 tools. Do not replace a shared client
-configuration without reviewing its scope.
+To build the latest source, follow the
+[README source install](../../README.md#try-the-pixel-archive-from-main).
 
 `PATH` is the list of directories a process searches for executables. If
 `depdeck --version` succeeds in your client's environment, continue to
@@ -273,9 +251,8 @@ absolute path if necessary.
 }
 ```
 
-This allowlist is for current builds. The published v1.0.0 binary exposes the
-original three tools; `render_deck` is available in the newer Pixel Archive
-builds on `main`.
+This allowlist works with v1.1.0 and current source builds. If you still run
+v1.0.0, omit `render_deck` from the list.
 
 The older editor-managed `.vscode/mcp.json` uses a top-level `servers`
 object. Use the client's current configuration destination and schema.
@@ -426,7 +403,7 @@ The tag values are `dependencies`, `devDependencies`, and
 `optionalDependencies`. Flavor accepts `rule` and `none`. CLI JSON and MCP use
 schema `1.1`. The [output contract](../SPEC.md#envelope) explains the data
 shapes and the [MCP contract](../SPEC.md#mcp-surface) lists the arguments.
-For an empty Check, builds from `main` return `data.dependencies: []`.
+For an empty Check, v1.1.0 and current source builds return `data.dependencies: []`.
 The published `v1.0.0` release omits that field for empty Checks.
 
 A project with `{}` in `package.json` can verify the project tools and create

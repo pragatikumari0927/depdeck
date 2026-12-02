@@ -5,13 +5,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
-These entries describe the unpublished v1.1.0 candidate. The latest published
-release is v1.0.0. The original target date of 2026-11-25 passed. Use the actual
-publication date when adding the version heading. See the
-[v1.1.0 release notes](RELEASE_NOTES.md).
+## [1.1.0] - 2026-12-04
+
+See the [v1.1.0 release notes](RELEASE_NOTES.md).
 
 ### Added
 
+- Add `depdeck doctor` for local setup diagnostics. It reports the embedded Go
+  runtime, which executable resolves on PATH, and cache directory status
+  (#111).
 - Add the Pixel Archive Deck with pixel-art Rarity seals, the Rarity Atlas,
   dependency group filters, Field Journals, and readable Archive Notices
   (#24, #26).
