@@ -16,13 +16,13 @@ describes an earlier demo capture.
 | [pixel-archive-desktop.png](pixel-archive-desktop.png) | Historical desktop Pixel Archive capture, retained for test evidence. It predates package identity artwork |
 | [deck-demo-v1.gif](deck-demo-v1.gif) | Historical demonstration of the earlier Card layout, retained for reference |
 | [banner.png](banner.png) | Earlier README branding |
-| [scan-sequence.svg](scan-sequence.svg), [scan-sequence.png](scan-sequence.png) | Earlier exported scan sequence diagram, superseded in the README by a plain-language Mermaid sequence |
+| [scan-sequence.svg](scan-sequence.svg), [scan-sequence.png](scan-sequence.png) | Earlier exported scan sequence diagram, superseded in the README by a plain-language walkthrough |
 
-The current README uses a designed architecture image and Mermaid for the scan
-sequence. The current GIF was captured from Go-rendered HTML after a live scan
+The current README uses an architecture image and a numbered scan walkthrough.
+The GIF was captured from Go-rendered HTML after a live scan
 of a five-package sample project (react, vite, chalk, typescript, and fsevents)
 against the public package registry on 25 Nov 2026. It shows package identity
 artwork: the curated Vite mark and deterministic fallback art, separate from
 the Rarity seal. In that capture, Vite is Unknown because the registry response
-exceeded the current size limit. The older Card design remains in
+exceeded the limit in effect at the time. The older Card design remains in
 `deck-demo-v1.gif`.
