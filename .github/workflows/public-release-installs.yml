@@ -3,9 +3,6 @@ name: public release installs
 on:
   pull_request:
     branches: [main]
-    paths:
-      - '.github/workflows/public-release-installs.yml'
-      - 'scripts/verify-release.py'
   workflow_dispatch:
     inputs:
       tag:
@@ -22,7 +19,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_installs: ${{ steps.classify.outputs.run_installs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Test public install gate decisions
+        run: python3 -m unittest scripts.test_public_install_gate -v
+      - name: Decide whether public installs apply
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check_public_install_gate.py scope "$EVENT_NAME" "$BASE_SHA" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
   public-go:
+    needs: scope
+    if: ${{ needs.scope.outputs.run_installs == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -56,6 +74,8 @@ jobs:
           fi
 
   public-homebrew:
+    needs: scope
+    if: ${{ needs.scope.outputs.run_installs == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 20
     env:
@@ -78,3 +98,20 @@ jobs:
           else
             python3 scripts/verify-release.py --binary "$(brew --prefix pragatikumari0927/tap/depdeck)/bin/depdeck" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version go1.27.4
           fi
+
+  public-install-gate:
+    if: ${{ always() }}
+    needs: [scope, public-go, public-homebrew]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the expected public install results
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          RUN_INSTALLS: ${{ needs.scope.outputs.run_installs }}
+          GO_RESULT: ${{ needs['public-go'].result }}
+          HOMEBREW_RESULT: ${{ needs['public-homebrew'].result }}
+        run: python3 scripts/check_public_install_gate.py verify "$SCOPE_RESULT" "$RUN_INSTALLS" "$GO_RESULT" "$HOMEBREW_RESULT"
