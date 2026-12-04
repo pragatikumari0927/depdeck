@@ -10,6 +10,10 @@ on:
         required: true
         type: string
 
+env:
+  # Keep the pull request default in sync with the public tap.
+  RELEASE_TAG: ${{ inputs.tag || 'v1.1.0' }}
+
 permissions:
   contents: read
 
@@ -43,8 +47,6 @@ jobs:
     if: ${{ needs.scope.outputs.run_installs == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,7 +81,6 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     env:
-      RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_ANALYTICS: '1'
     steps:

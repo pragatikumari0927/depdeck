@@ -88,7 +88,9 @@ After explicit release approval, tag the exact reviewed commit, build the
 GitHub release draft with GoReleaser, attach the reviewed notes, and verify the
 archives and checksums before publishing the draft. Then update the tap and
 verify public `brew install` and the versioned `go install` command from a
-clean environment.
+clean environment. Once both public installs pass, update the shared PR
+default tag in the [public install workflow](../.github/workflows/public-release-installs.yml)
+to match the public Homebrew tap.
 
 If a published artifact is wrong, stop distribution, mark the release as
 withdrawn, and publish corrected artifacts under a new version. Preserve the
