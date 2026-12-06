@@ -94,10 +94,15 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           brew install pragatikumari0927/tap/depdeck
           brew test pragatikumari0927/tap/depdeck
+          binary="$(brew --prefix pragatikumari0927/tap/depdeck)/bin/depdeck"
+          go_bin="$(brew --prefix go)/bin"
+          export PATH="$go_bin:$PATH"
+          export GOTOOLCHAIN=local
+          brew_go="$("$go_bin/go" env GOVERSION)"
           if [[ "$RELEASE_TAG" == "v1.0.0" ]]; then
-            python3 scripts/verify-release.py --binary "$(brew --prefix pragatikumari0927/tap/depdeck)/bin/depdeck" --version "${RELEASE_TAG#v}" --expected-go-version go1.27.4
+            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expected-go-version "$brew_go" --minimum-go-version go1.27.4
           else
-            python3 scripts/verify-release.py --binary "$(brew --prefix pragatikumari0927/tap/depdeck)/bin/depdeck" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version go1.27.4
+            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.4
           fi
 
   public-install-gate:

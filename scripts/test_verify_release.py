@@ -137,6 +137,31 @@ The Vite mark identifies the exact npm package. This use does not imply affiliat
         with self.assertRaises(SystemExit):
             verify_release.check_go_metadata({"GoVersion": "go1.27.3"}, "go1.27.4")
 
+    def test_homebrew_compiler_floor_accepts_equal_and_newer_stable_versions(self):
+        for version in ("go1.27.4", "go1.27.5", "go1.27.10", "go1.28.0"):
+            with self.subTest(version=version):
+                self.assertEqual(
+                    verify_release.check_go_metadata(
+                        {"GoVersion": version}, version, minimum_go_version="go1.27.4"
+                    ),
+                    version,
+                )
+
+    def test_homebrew_compiler_floor_rejects_old_unstable_and_mismatched_versions(self):
+        cases = (
+            ("go1.27.3", "go1.27.3", "go1.27.4", "Expected compiler at least"),
+            ("go1.28rc1", "go1.28rc1", "go1.27.4", "invalid embedded Go compiler"),
+            ("devel go1.28", "devel go1.28", "go1.27.4", "invalid embedded Go compiler"),
+            ("go1.27.5", "go1.27.4", "go1.27.4", "Expected compiler go1.27.4"),
+            ("go1.27.4", "go1.27.4", "1.27.4", "Invalid minimum Go compiler"),
+        )
+        for actual, expected, minimum, message in cases:
+            with self.subTest(actual=actual, expected=expected, minimum=minimum):
+                with self.assertRaisesRegex(SystemExit, message):
+                    verify_release.check_go_metadata(
+                        {"GoVersion": actual}, expected, minimum_go_version=minimum
+                    )
+
     def test_go_module_identity_requires_exact_path_and_requested_tag(self):
         metadata = {
             "GoVersion": "go1.27.4",
