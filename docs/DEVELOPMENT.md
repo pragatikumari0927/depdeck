@@ -6,7 +6,7 @@ release builds. [ADR-0023](adr/0023-go-patched-toolchains.md)
 
 ```sh
 go install golang.org/x/tools/cmd/goimports@v0.50.0
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 ```
 
 These tool versions require a recent Go toolchain. The project language
