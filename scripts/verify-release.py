@@ -15,6 +15,7 @@ from pathlib import Path
 
 VITE_LICENSE_PATH = Path(__file__).resolve().parents[1] / "pkg" / "render" / "artwork" / "LICENSE-vite.txt"
 DEPDECK_MODULE_PATH = "github.com/pragatikumari0927/depdeck"
+GO_COMPILER_VERSION = re.compile(r"go([0-9]+)\.([0-9]+)\.([0-9]+)")
 
 
 def require(condition, message):
@@ -22,13 +23,20 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def check_go_metadata(metadata, expected_go_version, expected_module_path=None, expected_module_version=None):
+def check_go_metadata(metadata, expected_go_version, expected_module_path=None,
+                      expected_module_version=None, *, minimum_go_version=None):
     actual = metadata.get("GoVersion") if isinstance(metadata, dict) else None
-    require(isinstance(actual, str) and re.fullmatch(r"go\d+\.\d+\.\d+", actual),
+    actual_version = GO_COMPILER_VERSION.fullmatch(actual) if isinstance(actual, str) else None
+    require(actual_version is not None,
             f"Missing or invalid embedded Go compiler version: {actual!r}")
     if expected_go_version:
         require(actual == expected_go_version,
                 f"Expected compiler {expected_go_version}, found {actual}")
+    if minimum_go_version is not None:
+        minimum_version = GO_COMPILER_VERSION.fullmatch(minimum_go_version)
+        require(minimum_version is not None, f"Invalid minimum Go compiler version: {minimum_go_version!r}")
+        require(tuple(map(int, actual_version.groups())) >= tuple(map(int, minimum_version.groups())),
+                f"Expected compiler at least {minimum_go_version}, found {actual}")
     if expected_module_path is not None or expected_module_version is not None:
         main = metadata.get("Main") if isinstance(metadata, dict) else None
         observed_path = main.get("Path") if isinstance(main, dict) else None
@@ -40,7 +48,8 @@ def check_go_metadata(metadata, expected_go_version, expected_module_path=None, 
     return actual
 
 
-def verify_go_metadata(binary, expected_go_version, expected_module_path=None, expected_module_version=None):
+def verify_go_metadata(binary, expected_go_version, expected_module_path=None,
+                       expected_module_version=None, *, minimum_go_version=None):
     result = subprocess.run(["go", "version", "-m", "-json", str(binary)],
                             capture_output=True, text=True, timeout=30)
     require(result.returncode == 0, f"Could not inspect Go build metadata for {binary}: {result.stderr}")
@@ -48,7 +57,8 @@ def verify_go_metadata(binary, expected_go_version, expected_module_path=None, e
         metadata = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         raise SystemExit(f"Invalid Go build metadata for {binary}: {error}") from error
-    version = check_go_metadata(metadata, expected_go_version, expected_module_path, expected_module_version)
+    version = check_go_metadata(metadata, expected_go_version, expected_module_path, expected_module_version,
+                                minimum_go_version=minimum_go_version)
     if expected_module_path is not None:
         main = metadata.get("Main")
         observed_path = main.get("Path") if isinstance(main, dict) else None
@@ -148,9 +158,10 @@ def check_render_result(envelope, identity, output, actual_bytes, html):
 
 def smoke(binary, version, expect_render_deck=False, expected_go_version=None,
           govulncheck=None, binary_checks_done=False, expected_module_path=None,
-          expected_module_version=None):
+          expected_module_version=None, *, minimum_go_version=None):
     if not binary_checks_done:
-        verify_go_metadata(binary, expected_go_version, expected_module_path, expected_module_version)
+        verify_go_metadata(binary, expected_go_version, expected_module_path, expected_module_version,
+                           minimum_go_version=minimum_go_version)
         if govulncheck:
             scan_binary(govulncheck, binary)
     with tempfile.TemporaryDirectory(prefix="depdeck-smoke-") as directory:
@@ -282,6 +293,8 @@ if __name__ == "__main__":
                         help="require and exercise the Pixel Archive MCP render_deck tool")
     parser.add_argument("--expected-go-version",
                         help="require this embedded compiler version, for example go1.27.4")
+    parser.add_argument("--minimum-go-version",
+                        help="also require a stable compiler at or above this version in binary mode")
     parser.add_argument("--module-path", help="require this embedded Go module path")
     parser.add_argument("--module-version", help="require this embedded Go module version")
     parser.add_argument("--govulncheck", type=Path,
@@ -289,10 +302,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.module_path is None) != (args.module_version is None):
         parser.error("--module-path and --module-version must be provided together")
+    if args.minimum_go_version is not None and (not args.binary or not args.expected_go_version):
+        parser.error("--minimum-go-version requires --binary and --expected-go-version")
     if args.binary and args.version and not args.dist:
         smoke(args.binary.resolve(), args.version, args.expect_render_deck,
               args.expected_go_version, args.govulncheck, expected_module_path=args.module_path,
-              expected_module_version=args.module_version)
+              expected_module_version=args.module_version, minimum_go_version=args.minimum_go_version)
     elif args.dist and args.version and not args.binary:
         verify(args.dist, args.version, args.expect_render_deck,
                args.expected_go_version, args.govulncheck)
