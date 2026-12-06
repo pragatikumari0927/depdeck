@@ -25,6 +25,11 @@ security job. It runs even when a dependency fails or is skipped, and succeeds
 only when all three job results are `success`. Configure branch protection to
 require `quality-gate` after confirming that check appears on a pull request.
 
+CI runs on pull requests, pushes to `main`, and tag pushes. Feature branch
+pushes run CI through their open pull request. To check a branch before
+opening one, a maintainer can run the `test` workflow for that branch from
+the GitHub Actions tab.
+
 ## Acceptance coverage
 
 - Parser: valid and invalid manifests, omitted and empty fields, unsupported declarations, and size limits.
