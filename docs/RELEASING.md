@@ -54,7 +54,8 @@ For a tagged v1.1.0 Go install, the module version in build metadata is
 `v1.1.0` and the application reports `1.1.0`, like the archives and Homebrew.
 The Go job in the [public install workflow](../.github/workflows/public-release-installs.yml)
 checks the embedded module path, module version, compiler, and application
-version. Enter the published tag explicitly when dispatching the workflow.
+version. Enter the published tag that the public Homebrew tap currently
+serves when dispatching the workflow. Both install jobs check that version.
 The verifier recognizes the historical `v1.0.0` application identity only for
 the official v1.0.0 Go module install.
 
@@ -64,9 +65,11 @@ The [formula template](../release/Formula/depdeck.rb.in) builds
 `./cmd/depdeck` from source. Its test checks the version and the Check
 envelope. The preflight workflow serves a Git archive of the candidate on
 loopback, installs via a disposable tap, and runs `brew test`. It uses
-`1.1.0` as the staged formula's version and records the compiler
-embedded in the installed executable. The production formula uses the GitHub
-tarball and version for the approved tag.
+`1.1.0` as the staged formula's version. The staged and public checks
+require the embedded compiler to match Homebrew's installed Go and require
+a stable version at or above Go 1.27.4. Release archives and public Go
+module installs still use the exact release compiler. The production
+formula uses the GitHub tarball and version for the approved tag.
 
 After publication is authorized and the tag exists, download its exact source
 tarball. Confirm that the remote tag resolves to the reviewed commit. Set
@@ -88,7 +91,9 @@ After explicit release approval, tag the exact reviewed commit, build the
 GitHub release draft with GoReleaser, attach the reviewed notes, and verify the
 archives and checksums before publishing the draft. Then update the tap and
 verify public `brew install` and the versioned `go install` command from a
-clean environment.
+clean environment. Once both public installs pass, update the shared PR
+default tag in the [public install workflow](../.github/workflows/public-release-installs.yml)
+to match the public Homebrew tap.
 
 If a published artifact is wrong, stop distribution, mark the release as
 withdrawn, and publish corrected artifacts under a new version. Preserve the
