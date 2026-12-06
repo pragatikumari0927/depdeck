@@ -14,7 +14,7 @@ for shipped versions and [the roadmap](PHASES.md) for changes on `main`.
    archives and the staged macOS Homebrew install.
 3. Use Go 1.27.4 to verify the v1.1.0 build. Install the official prebuilt GoReleaser
    OSS 2.20.3 and git-cliff 2.14.2 binaries. Verify their SHA-256 digests
-   against the upstream release metadata. Install govulncheck 1.7.0.
+   against the upstream release metadata. Install govulncheck 1.10.0.
 4. In a fresh checkout of the exact candidate, confirm `dist/` is absent,
    populate the Go module cache, and run the snapshot commands below.
 5. Review `LICENSE`, `THIRD_PARTY_NOTICES.txt`, the changelog, the

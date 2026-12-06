@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           test "$(go env GOVERSION)" = 'go1.27.4'
           go mod download
-          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           GOPROXY=off "$RUNNER_TEMP/govulncheck" -show version ./...
       - name: Verify offline snapshot
         shell: bash
