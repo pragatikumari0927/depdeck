@@ -59,6 +59,12 @@ These ideas have no assigned release version.
 - GitHub enrichment, additional ecosystems, Yarn and pnpm lockfile support,
   `depdeck battle` for Deck comparison, workspace traversal, and graph analysis.
 
+## Local diagnostics
+
+`depdeck doctor` reports the embedded Go runtime, the executable on PATH, and
+the cache directory. It runs locally and leaves the project and cache intact.
+The command is intended for a release after v1.1.0.
+
 ## Contributing
 
 Use the [contributing guide](../CONTRIBUTING.md) to open a focused PR. Follow
