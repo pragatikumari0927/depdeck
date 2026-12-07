@@ -22,8 +22,15 @@ stable Linux job records statement coverage. The security job runs the Node
 tests, Go lint, vulnerability scanning, and secret scanning.
 The `quality-gate` job depends on the complete test matrix, browser job, and
 security job. It runs even when a dependency fails or is skipped, and succeeds
-only when all three job results are `success`. Configure branch protection to
-require `quality-gate` after confirming that check appears on a pull request.
+only when all three job results are `success`.
+
+[Protect main](https://github.com/pragatikumari0927/depdeck/rules/27721173)
+requires `quality-gate` and `public-install-gate`. Pull request branches
+must be up to date with `main` before merging. The
+[public install workflow](../.github/workflows/public-release-installs.yml)
+runs the Go and Homebrew installs when a PR changes the install workflow or
+its verification inputs. For other PRs, the gate verifies that both installers
+were intentionally skipped.
 
 CI runs on pull requests, pushes to `main`, and tag pushes. Feature branch
 pushes run CI through their open pull request. To check a branch before
