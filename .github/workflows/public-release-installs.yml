@@ -3,15 +3,16 @@ name: public release installs
 on:
   pull_request:
     branches: [main]
-    paths:
-      - '.github/workflows/public-release-installs.yml'
-      - 'scripts/verify-release.py'
   workflow_dispatch:
     inputs:
       tag:
         description: Published Depdeck tag to verify
         required: true
         type: string
+
+env:
+  # Keep the pull request default in sync with the public tap.
+  RELEASE_TAG: ${{ inputs.tag || 'v1.1.0' }}
 
 permissions:
   contents: read
@@ -22,11 +23,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_installs: ${{ steps.classify.outputs.run_installs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Test public install gate decisions
+        run: python3 -m unittest scripts.test_public_install_gate -v
+      - name: Decide whether public installs apply
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check_public_install_gate.py scope "$EVENT_NAME" "$BASE_SHA" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
   public-go:
+    needs: scope
+    if: ${{ needs.scope.outputs.run_installs == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,10 +76,11 @@ jobs:
           fi
 
   public-homebrew:
+    needs: scope
+    if: ${{ needs.scope.outputs.run_installs == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 20
     env:
-      RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_ANALYTICS: '1'
     steps:
@@ -73,8 +94,30 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           brew install pragatikumari0927/tap/depdeck
           brew test pragatikumari0927/tap/depdeck
+          binary="$(brew --prefix pragatikumari0927/tap/depdeck)/bin/depdeck"
+          go_bin="$(brew --prefix go)/bin"
+          export PATH="$go_bin:$PATH"
+          export GOTOOLCHAIN=local
+          brew_go="$("$go_bin/go" env GOVERSION)"
           if [[ "$RELEASE_TAG" == "v1.0.0" ]]; then
-            python3 scripts/verify-release.py --binary "$(brew --prefix pragatikumari0927/tap/depdeck)/bin/depdeck" --version "${RELEASE_TAG#v}" --expected-go-version go1.27.4
+            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expected-go-version "$brew_go" --minimum-go-version go1.27.4
           else
-            python3 scripts/verify-release.py --binary "$(brew --prefix pragatikumari0927/tap/depdeck)/bin/depdeck" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version go1.27.4
+            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.4
           fi
+
+  public-install-gate:
+    if: ${{ always() }}
+    needs: [scope, public-go, public-homebrew]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the expected public install results
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          RUN_INSTALLS: ${{ needs.scope.outputs.run_installs }}
+          GO_RESULT: ${{ needs['public-go'].result }}
+          HOMEBREW_RESULT: ${{ needs['public-homebrew'].result }}
+        run: python3 scripts/check_public_install_gate.py verify "$SCOPE_RESULT" "$RUN_INSTALLS" "$GO_RESULT" "$HOMEBREW_RESULT"

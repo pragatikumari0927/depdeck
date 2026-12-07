@@ -12,9 +12,9 @@ for shipped versions and [the roadmap](PHASES.md) for changes on `main`.
    Manually dispatch [release preflight](../.github/workflows/release-preflight.yml)
    on the candidate ref. Record the run and the tested commit for the six
    archives and the staged macOS Homebrew install.
-3. Use Go 1.27.4 for the v1.1.0 candidate. Install the official prebuilt GoReleaser
+3. Use Go 1.27.4 to verify the v1.1.0 build. Install the official prebuilt GoReleaser
    OSS 2.20.3 and git-cliff 2.14.2 binaries. Verify their SHA-256 digests
-   against the upstream release metadata. Install govulncheck 1.7.0.
+   against the upstream release metadata. Install govulncheck 1.10.0.
 4. In a fresh checkout of the exact candidate, confirm `dist/` is absent,
    populate the Go module cache, and run the snapshot commands below.
 5. Review `LICENSE`, `THIRD_PARTY_NOTICES.txt`, the changelog, the
@@ -47,14 +47,15 @@ Keep it disposable and verify its path before any cleanup.
 Preview Conventional Commits since the latest tag with
 `git-cliff --config cliff.toml --unreleased`. Use the preview to update the
 curated **Unreleased** entries in [CHANGELOG.md](../CHANGELOG.md). For the
-approved release, record its version and actual publication date. The original
-v1.1.0 target date of 2026-11-25 passed. Preserve the existing released sections.
+approved release, record its version and actual publication date. Preserve
+the existing released sections.
 
 For a tagged v1.1.0 Go install, the module version in build metadata is
 `v1.1.0` and the application reports `1.1.0`, like the archives and Homebrew.
 The Go job in the [public install workflow](../.github/workflows/public-release-installs.yml)
 checks the embedded module path, module version, compiler, and application
-version. Enter the published tag explicitly when dispatching the workflow.
+version. Enter the published tag that the public Homebrew tap currently
+serves when dispatching the workflow. Both install jobs check that version.
 The verifier recognizes the historical `v1.0.0` application identity only for
 the official v1.0.0 Go module install.
 
@@ -64,9 +65,11 @@ The [formula template](../release/Formula/depdeck.rb.in) builds
 `./cmd/depdeck` from source. Its test checks the version and the Check
 envelope. The preflight workflow serves a Git archive of the candidate on
 loopback, installs via a disposable tap, and runs `brew test`. It uses
-`1.1.0` as the staged formula's version and records the compiler
-embedded in the installed executable. The production formula uses the GitHub
-tarball and version for the approved tag.
+`1.1.0` as the staged formula's version. The staged and public checks
+require the embedded compiler to match Homebrew's installed Go and require
+a stable version at or above Go 1.27.4. Release archives and public Go
+module installs still use the exact release compiler. The production
+formula uses the GitHub tarball and version for the approved tag.
 
 After publication is authorized and the tag exists, download its exact source
 tarball. Confirm that the remote tag resolves to the reviewed commit. Set
@@ -88,7 +91,9 @@ After explicit release approval, tag the exact reviewed commit, build the
 GitHub release draft with GoReleaser, attach the reviewed notes, and verify the
 archives and checksums before publishing the draft. Then update the tap and
 verify public `brew install` and the versioned `go install` command from a
-clean environment.
+clean environment. Once both public installs pass, update the shared PR
+default tag in the [public install workflow](../.github/workflows/public-release-installs.yml)
+to match the public Homebrew tap.
 
 If a published artifact is wrong, stop distribution, mark the release as
 withdrawn, and publish corrected artifacts under a new version. Preserve the

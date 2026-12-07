@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 )
 
 require (

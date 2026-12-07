@@ -92,12 +92,16 @@ func packageLockVersions(path string, deps []types.Dependency) map[string]string
 	if len(deps) == 0 {
 		return versions
 	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPackageLockSize {
+		return versions
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return versions
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPackageLockSize {
 		return versions
 	}

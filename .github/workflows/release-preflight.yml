@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           test "$(go env GOVERSION)" = 'go1.27.4'
           go mod download
-          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           GOPROXY=off "$RUNNER_TEMP/govulncheck" -show version ./...
       - name: Verify offline snapshot
         shell: bash
@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.3'
       - name: Install and test the staged source formula
@@ -91,5 +91,8 @@ jobs:
           brew install --build-from-source depdeck/preflight/depdeck
           brew test depdeck/preflight/depdeck
           binary="$(brew --prefix depdeck/preflight/depdeck)/bin/depdeck"
-          "$(brew --prefix go)/bin/go" version -m "$binary"
-          python3 scripts/verify-release.py --binary "$binary" --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version go1.27.4
+          go_bin="$(brew --prefix go)/bin"
+          export PATH="$go_bin:$PATH"
+          export GOTOOLCHAIN=local
+          brew_go="$("$go_bin/go" env GOVERSION)"
+          python3 scripts/verify-release.py --binary "$binary" --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.4

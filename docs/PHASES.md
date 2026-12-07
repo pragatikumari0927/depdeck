@@ -16,10 +16,12 @@ preserve the original ticket list and release criteria. The
 [publication record](https://github.com/pragatikumari0927/depdeck/pull/23) covers archive verification and the
 public Go and Homebrew install checks.
 
-## v1.1.0 release closure
+## Published v1.1.0
 
-The v1.1.0 implementation and repository updates are merged to `main` but are
-not tagged or published. Published v1.0.0 remains the latest release. As of
+Depdeck v1.1.0 was published on 2026-12-04. It provides six archives and
+a checksum manifest. [GitHub release](https://github.com/pragatikumari0927/depdeck/releases/tag/v1.1.0)
+
+The implementation and release documentation were reviewed in
 [#73](https://github.com/pragatikumari0927/depdeck/pull/73), which finalized
 the closure documentation after
 [#71](https://github.com/pragatikumari0927/depdeck/pull/71) and
@@ -27,6 +29,9 @@ the closure documentation after
 [post-merge test workflow](https://github.com/pragatikumari0927/depdeck/actions/runs/45532168280)
 passed on that closure commit.
 
+- `depdeck doctor` reports the embedded Go runtime, the executable on PATH,
+  and cache directory status. It runs locally and leaves the project and
+  cache intact. [PR #111](https://github.com/pragatikumari0927/depdeck/pull/111)
 - Pixel Archive adds the Rarity Atlas, group filters, Field Journals, Archive
   Notices, deterministic package artwork, and the `render_deck` MCP tool.
 - CLI and MCP wording, empty Check results, and manifest version selection
@@ -40,15 +45,9 @@ passed on that closure commit.
   vulnerability scans in release preflight. See
   [ADR-0023](adr/0023-go-patched-toolchains.md).
 
-Before creating a v1.1.0 tag, run release preflight on the exact commit that
-will receive the tag and retain the workflow URL in the release record.
-
-The [changelog](../CHANGELOG.md) keeps the v1.1.0 entries under Unreleased.
-The original target date of 2026-11-25 passed. Record the actual publication
-date when adding the version heading. The
-[v1.1.0 release notes](../RELEASE_NOTES.md) describe the prepared release.
-Follow the [release guide](RELEASING.md) for artifact preparation. Tagging,
-publication, and the Homebrew tap update require separate approval.
+See the [changelog](../CHANGELOG.md),
+[v1.1.0 release notes](../RELEASE_NOTES.md), and
+[release guide](RELEASING.md).
 
 ## Deferred ideas
 
