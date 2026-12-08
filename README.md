@@ -115,6 +115,21 @@ After a successful npm fetch, `check` flags a Dependency if its Chaos exceeds 0.
 | `2` | Invalid input, usage, or a local error |
 | `3` | All dependencies in a nonempty Check had fetch errors |
 
+### Scan an npm workspace
+
+Source builds with the [Workspace Deck feature](docs/SPEC.md#workspace-deck)
+can scan a root project and its declared npm workspace members.
+
+```sh
+depdeck scan --workspaces .
+depdeck scan --workspaces --json .
+```
+
+The HTML command writes `workspace-deck.html` with one section per manifest.
+Local workspace references get an Unknown Card without an npm lookup. The
+JSON command writes `data.workspaces` with schema `1.2`. Ordinary Scan, Check,
+and MCP still use one manifest. Published v1.1.0 uses the root-only scanner.
+
 ## Connect your coding agent
 
 MCP lets an AI coding agent call local tools. depdeck uses **stdio**: the agent
@@ -317,7 +332,7 @@ list. That lookup is independent of your `package.json`.
 
 ## Scope and project links
 
-- Depdeck reads direct dependencies from the root manifest. Lockfile resolution, workspace traversal, transitive dependencies, and private registry authentication are outside its scope.
+- Depdeck reads direct dependencies from the root manifest by default. The workspace Scan can include direct dependencies from declared npm members. A supported root npm lockfile can supply direct resolved versions. Transitive dependencies and private registry authentication are outside scope.
 - Rarity measures weekly downloads and Chaos scores publish recency. Use dedicated tools for vulnerability scanning and license compliance.
 - License and publish date describe the published version selected for the declared npm range. They can differ from the version installed on your machine.
 - Depdeck reads package data without installing dependencies or running package scripts. Use `rule` or `none` for Flavor. `ai` returns an error.

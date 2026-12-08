@@ -1,12 +1,48 @@
 {{ define "seal" -}}
 <svg class="rarity-seal" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><use href="#{{ . }}"></use></svg>
 {{- end -}}
+{{ define "card" }}<article class="card{{ if eq .Tier.Label "Unknown" }} card--no-data{{ end }}" data-rarity="{{ .Tier.Label }}" data-tag="{{ .Tag }}">
+  <div class="rarity"><span class="rarity-label">{{ .Tier.Label }}</span>{{ template "seal" .Tier.Seal }}</div>
+  <div class="card-art" aria-hidden="true"><svg class="package-art" data-artwork="{{ .ArtworkKind }}" viewBox="{{ .ArtworkViewBox }}" aria-hidden="true" focusable="false"><use href="#{{ .ArtworkID }}"></use></svg></div>
+  <div class="card-body">
+  <header>
+  {{ if .Grouped }}<h4 class="name">{{ .Name }}</h4>{{ else }}<h3 class="name">{{ .Name }}</h3>{{ end }}
+  <p class="version"><span>Declared version</span> {{ .Version }}</p>
+  {{ with .ResolvedVersion }}<p class="resolved"><span>Resolved version</span> {{ . }}</p>{{ end }}
+  {{ with .TagLabel }}<p class="tag">{{ . }}</p>{{ end }}
+  </header>
+  {{ if .LocalPath }}<p class="resolved"><strong>Local workspace reference</strong> · {{ .LocalPath }}</p>{{ else }}<dl class="stats">
+  <div><dt>Weekly downloads</dt><dd{{ if not .WeeklyDownloads }} class="unavailable"{{ end }}>{{ with .WeeklyDownloads }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
+  <div><dt>Assessed version published</dt><dd{{ if not .Published }} class="unavailable"{{ end }}>{{ with .Published }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
+  <div><dt>Chaos</dt><dd{{ if not .Chaos }} class="unavailable"{{ end }}>{{ with .Chaos }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
+  <div><dt>License</dt><dd{{ if not .License }} class="unavailable"{{ end }}>{{ with .License }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
+  </dl>
+  <section class="journal">
+  {{ if .Grouped }}<h5>Field Journal</h5>{{ else }}<h4>Field Journal</h4>{{ end }}
+  {{ with .FlavorText }}<p class="flavor"><strong>Flavor</strong> · {{ . }}</p>{{ end }}
+  {{ range .Journal }}<p>{{ . }}</p>{{ end }}
+  </section>
+  {{- with .SpecialMove }}
+  <section class="move">{{ if $.Grouped }}<h5>Special Move</h5>{{ else }}<h4>Special Move</h4>{{ end }}<p>{{ . }}</p></section>
+  {{- end }}
+  {{- range .Notices }}
+  <div class="notice" role="note" aria-label="Archive Notice">
+  <span class="notice-crest" aria-hidden="true">!</span>
+  <div>
+  <p class="notice-label" aria-hidden="true">Archive Notice</p>
+  {{ if $.Grouped }}<h5>{{ .Title }}</h5>{{ else }}<h4>{{ .Title }}</h4>{{ end }}
+  <p>{{ .Explanation }}{{ with .NextStep }} {{ . }}{{ end }}</p>
+  </div>
+  </div>
+  {{- end }}{{ end }}
+  </div>
+  </article>{{ end -}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>depdeck</title>
+  <title>{{ if .WorkspaceTitle }}{{ .WorkspaceTitle }} · {{ end }}depdeck</title>
   <style>
     :root {
       color-scheme: dark;
@@ -401,7 +437,18 @@
       .workspace { grid-template-columns: 16rem minmax(0, 1fr); }
       .deck { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
-  </style>
+{{ if .Sections }}    .workspace-nav { margin-block: 0 var(--space-4); }
+    .workspace-nav ul { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: 0; list-style: none; }
+    .workspace-nav a, .workspace-section-heading { overflow-wrap: anywhere; }
+    .workspace-nav a { color: var(--archive-ink); }
+    .workspace-nav a:focus-visible, .workspace-section-heading:focus {
+      outline: 2px solid var(--archive-focus);
+      outline-offset: 3px;
+    }
+    .workspace-section + .workspace-section { margin-top: var(--space-4); }
+    .workspace-section-heading { margin-bottom: var(--space-2); }
+    .journal h5, .move h5 { color: var(--tier-ink); font-size: inherit; }
+{{ end }}  </style>
 </head>
 <body>
   <svg class="seal-library" aria-hidden="true" focusable="false" width="0" height="0">
@@ -440,7 +487,7 @@
     <div class="window-content">
       <header class="masthead">
         <span class="brand-mark" aria-hidden="true">D</span>
-        <div><h1>depdeck<span aria-hidden="true">_</span></h1><p>Your project's direct dependencies, collected.</p></div>
+        <div>{{ if .WorkspaceTitle }}<h1>{{ .WorkspaceTitle }}</h1><p>Direct dependencies grouped by workspace.</p>{{ else }}<h1>depdeck<span aria-hidden="true">_</span></h1><p>Your project's direct dependencies, collected.</p>{{ end }}</div>
       </header>
       <p class="status-line">
         <span>Archive ready{{ if .Unknown }} · {{ .Unknown }} without a verified rank{{ end }}</span>
@@ -486,49 +533,25 @@
             </div>
             <p id="view-count" class="view-count" role="status">{{ len .Cards }} of {{ len .Cards }} in view</p>
           </div>
-          <div class="deck">
+{{ if .Sections }}          <nav class="workspace-nav" aria-label="Workspace sections">
+            <ul>{{ range .Sections }}<li><a href="#{{ .ID }}">{{ .Path }}{{ with .Name }} · {{ . }}{{ end }}</a></li>{{ end }}</ul>
+          </nav>
+          {{ range .Sections }}
+          <section class="workspace-section" aria-labelledby="{{ .ID }}">
+            <h3 id="{{ .ID }}" class="workspace-section-heading" tabindex="-1">{{ .Path }}{{ with .Name }} · {{ . }}{{ end }}</h3>
+            <div class="deck">
+              {{ range .Cards }}{{ template "card" . }}{{ else }}<p class="empty-deck">No direct dependencies in this section.</p>{{ end }}
+            </div>
+          </section>
+          {{ end }}
+{{ else }}          <div class="deck">
   {{ range .Cards -}}
-  <article class="card{{ if eq .Tier.Label "Unknown" }} card--no-data{{ end }}" data-rarity="{{ .Tier.Label }}" data-tag="{{ .Tag }}">
-  <div class="rarity"><span class="rarity-label">{{ .Tier.Label }}</span>{{ template "seal" .Tier.Seal }}</div>
-  <div class="card-art" aria-hidden="true"><svg class="package-art" data-artwork="{{ .ArtworkKind }}" viewBox="{{ .ArtworkViewBox }}" aria-hidden="true" focusable="false"><use href="#{{ .ArtworkID }}"></use></svg></div>
-  <div class="card-body">
-  <header>
-  <h3 class="name">{{ .Name }}</h3>
-  <p class="version"><span>Declared version</span> {{ .Version }}</p>
-  {{ with .ResolvedVersion }}<p class="resolved"><span>Resolved version</span> {{ . }}</p>{{ end }}
-  {{ with .TagLabel }}<p class="tag">{{ . }}</p>{{ end }}
-  </header>
-  <dl class="stats">
-  <div><dt>Weekly downloads</dt><dd{{ if not .WeeklyDownloads }} class="unavailable"{{ end }}>{{ with .WeeklyDownloads }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  <div><dt>Assessed version published</dt><dd{{ if not .Published }} class="unavailable"{{ end }}>{{ with .Published }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  <div><dt>Chaos</dt><dd{{ if not .Chaos }} class="unavailable"{{ end }}>{{ with .Chaos }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  <div><dt>License</dt><dd{{ if not .License }} class="unavailable"{{ end }}>{{ with .License }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  </dl>
-  <section class="journal">
-  <h4>Field Journal</h4>
-  {{ with .FlavorText }}<p class="flavor"><strong>Flavor</strong> · {{ . }}</p>{{ end }}
-  {{ range .Journal }}<p>{{ . }}</p>{{ end }}
-  </section>
-  {{- with .SpecialMove }}
-  <section class="move"><h4>Special Move</h4><p>{{ . }}</p></section>
-  {{- end }}
-  {{- range .Notices }}
-  <div class="notice" role="note" aria-label="Archive Notice">
-  <span class="notice-crest" aria-hidden="true">!</span>
-  <div>
-  <p class="notice-label" aria-hidden="true">Archive Notice</p>
-  <h4>{{ .Title }}</h4>
-  <p>{{ .Explanation }}{{ with .NextStep }} {{ . }}{{ end }}</p>
-  </div>
-  </div>
-  {{- end }}
-  </div>
-  </article>
+  {{ template "card" . }}
   {{- else }}
   <p class="empty-deck">No dependencies in this collection.</p>
   {{- end }}
   </div>
-          <p id="filter-empty" class="filter-empty" hidden>No Cards match this filter.</p>
+{{ end }}          <p id="filter-empty" class="filter-empty" hidden>No Cards match this filter.</p>
         </section>
       </div>
       <footer class="footer">Offline Deck · Rarity tracks downloads · Chaos tracks publish recency</footer>

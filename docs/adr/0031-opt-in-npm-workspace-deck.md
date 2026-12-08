@@ -6,7 +6,7 @@
 
 **Status:** Accepted
 
-**Implementation:** Pending
+**Implementation:** Available in source builds with #76
 
 **Issue:** [#76](https://github.com/pragatikumari0927/depdeck/issues/76)
 
@@ -69,7 +69,7 @@ Scan reads and which package names it sends to npm.
    The caps limit exposure even when a small manifest specifies a broad glob.
    The SPEC defines exact accounting and required boundary tests.
 
-The [Workspace Deck SPEC](../SPEC.md#workspace-deck-implementation-pending)
+The [Workspace Deck SPEC](../SPEC.md#workspace-deck)
 owns the normative syntax, limits, result shapes, and verification criteria.
 
 ## Alternatives
@@ -86,5 +86,4 @@ owns the normative syntax, limits, result shapes, and verification criteria.
 ## Verification before shipping
 
 Use the existing root-only fixture as a compatibility guard and extend it
-for grouped output. Follow the SPEC verification matrix. The documentation
-records the decision now and the implementation will ship separately.
+for grouped output. Follow the SPEC verification matrix.

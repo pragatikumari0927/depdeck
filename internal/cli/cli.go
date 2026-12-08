@@ -78,9 +78,11 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	}
 	jsonHelp := "Write assessment JSON to standard output."
 	var output *string
+	var workspaces *bool
 	if command == "scan" {
 		jsonHelp += " This mode skips the HTML Deck."
 		output = fs.String("out", "", "Write the Deck to this file. The default is deck.html beside package.json. Use - for standard output.")
+		workspaces = fs.Bool("workspaces", false, "Scan declared npm workspace members and write workspace-deck.html by default.")
 	}
 	jsonMode := fs.Bool("json", false, jsonHelp)
 	mode := fs.String("flavor", "rule", "Use rule for fixed Card text and Special Moves, or none to omit both.")
@@ -152,6 +154,10 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		}
 		return 0
 	}
+	if *workspaces {
+		return runWorkspaceScan(ctx, path, *output, *jsonMode, opt, stdout, stderr)
+	}
+
 	target := *output
 	var manifestInfo os.FileInfo
 	if !*jsonMode && target != "-" {
@@ -337,19 +343,24 @@ func checkOutputTarget(target string, manifest os.FileInfo) error {
 }
 
 func writeHTML(target string, manifest os.FileInfo, deps []types.Dependency) error {
+	return replaceHTML(target, func(w io.Writer) error { return render.Render(deps, w) },
+		func() error { return checkOutputTarget(target, manifest) })
+}
+
+func replaceHTML(target string, write func(io.Writer) error, validate func() error) error {
 	f, err := os.CreateTemp(filepath.Dir(target), ".depdeck-*.html")
 	if err != nil {
 		return fmt.Errorf("create output %s: %w", target, err)
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
-	if err := render.Render(deps, f); err != nil {
+	if err := write(f); err != nil {
 		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := checkOutputTarget(target, manifest); err != nil {
+	if err := validate(); err != nil {
 		return err
 	}
 	if err := atomicfile.Replace(f.Name(), target); err != nil {

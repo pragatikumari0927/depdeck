@@ -1,7 +1,7 @@
 {
   "name": "workspace-root",
   "private": true,
-  "workspaces": ["packages/*"],
+  "workspaces": ["packages/*", "./packages/pkg-a/"],
   "dependencies": {
     "root-only": "^1.0.0"
   }

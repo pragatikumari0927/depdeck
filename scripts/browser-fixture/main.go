@@ -48,10 +48,24 @@ func main() {
 			Errors: []types.FetchError{{Source: "npm", Kind: types.FetchNotFound}},
 		},
 	}
-	if err := render.Render(deps, os.Stdout); err != nil {
+	if err := renderFixture(deps); err != nil {
 		_, _ = os.Stderr.WriteString("render browser fixture: " + err.Error() + "\n")
 		os.Exit(1)
 	}
+}
+
+func renderFixture(deps []types.Dependency) error {
+	if len(os.Args) == 2 && os.Args[1] == "--workspaces" {
+		return render.Workspace(types.WorkspaceDeckData{Workspaces: []types.WorkspaceSection{
+			{Path: ".", Name: "sample-archive", Dependencies: []types.Dependency{deps[0], deps[4], deps[5]}},
+			{Path: "packages/development", Name: "development", Dependencies: []types.Dependency{deps[1], deps[3]}},
+			{
+				Path: "packages/optional-unknown", Name: "optional-unknown", Dependencies: []types.Dependency{deps[2]},
+				LocalReferences: []types.LocalReference{{Name: deps[6].Name, Version: "file:.", Tag: deps[6].Tag, WorkspacePath: "packages/optional-unknown"}},
+			},
+		}}, os.Stdout)
+	}
+	return render.Render(deps, os.Stdout)
 }
 
 func intPtr(value int) *int { return &value }

@@ -57,7 +57,7 @@ These ideas have no assigned release version.
   returns an error.
 - Individual Card PNG export and an `install_size` stat.
 - GitHub enrichment, additional ecosystems, Yarn and pnpm lockfile support,
-  `depdeck battle` for Deck comparison, workspace traversal, and graph analysis.
+  `depdeck battle` for Deck comparison, and graph analysis.
 
 ## Contributing
 
