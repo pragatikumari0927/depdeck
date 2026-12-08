@@ -16,7 +16,7 @@ Index only. Reasoning lives in `docs/adr/`.
 | D-008 | Shared JSON envelope across CLI and MCP | [0008](adr/0008-json-envelope.md) |
 | D-009 | Rarity from npm weekly downloads | [0009](adr/0009-rarity-thresholds.md) |
 | D-010 | v1 Check policy numbers | [0010](adr/0010-check-policy-v1.md) |
-| D-011 | Root-only parser; Tag is one enum | [0011](adr/0011-root-roster-and-tag-enum.md) |
+| D-011 | Root-only default; Tag is one enum | [0011](adr/0011-root-roster-and-tag-enum.md) |
 | D-012 | Security threat model: five threats and mitigations | [0012](adr/0012-security-threat-model.md) |
 | D-013 | SpecialMove added to Dependency; pkg/types unfrozen for one field | [0013](adr/0013-add-special-move.md) |
 | D-014 | pkg/types freeze relaxed: additive fields allowed without ADR | [0014](adr/0014-freeze-policy-relaxed.md) |
@@ -31,6 +31,7 @@ Index only. Reasoning lives in `docs/adr/`.
 | D-025 | MCP can create a Deck with the canonical HTML renderer | [0025](adr/0025-mcp-canonical-deck-renderer.md) |
 | D-026 | Exact-name local package artwork with deterministic fallback | [0026](adr/0026-offline-package-artwork.md) |
 | D-027 | Read supported npm lockfiles for direct resolved versions only | [0027](adr/0027-direct-lockfile-version-enrichment.md) |
+| D-031 | Opt-in CLI npm Workspace Deck (implementation pending) | [0031](adr/0031-opt-in-npm-workspace-deck.md) |
 
 ## Standing conventions
 
@@ -43,4 +44,4 @@ Index only. Reasoning lives in `docs/adr/`.
 
 ## v2
 
-Deferred: GitHub enrichment, workspace walk, `--flavor=ai` runtime, `depdeck serve`, audit/compare MCP tools, private-registry auth, transitives on the Deck. Reading Yarn and pnpm lockfiles remains deferred.
+Deferred: GitHub enrichment, `--flavor=ai` runtime, `depdeck serve`, audit/compare MCP tools, private-registry auth, transitives on the Deck. Reading Yarn and pnpm lockfiles remains deferred.
