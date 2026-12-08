@@ -2,12 +2,11 @@
 
 Frozen v1 technical contract. Claims are checkable against code. Index of why: [DECISIONS.md](DECISIONS.md). Successor ADRs 0016–0021 and 0027 update the original decisions for v1. Changing a marked claim requires changing the cited ADR first.
 
-Sections marked implementation pending define accepted work that is still
-unavailable in current builds. See [Workspace Deck](#workspace-deck-implementation-pending).
+The [Workspace Deck](#workspace-deck) adds a CLI-only opt-in to this contract.
 
 ## Non-goals
 
-Current builds do not implement: GitHub enrichment; [workspace traversal](#workspace-deck-implementation-pending); `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
+Current builds do not implement: GitHub enrichment; `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
 
 Requires ADR-0002, ADR-0005, ADR-0007, ADR-0011, and DECISIONS.md v2 to change.
 
@@ -146,14 +145,14 @@ Requires ADR-0010, ADR-0003.
 
 ## Parser
 
-Reads the root `package.json` and, when available, the adjacent root `package-lock.json`. Rejects manifest files larger than 4 MiB. Reads at most 64 MiB of lockfile data. Ignores `workspaces` and nested manifests. Emits directs from `dependencies`, `devDependencies`, `optionalDependencies`, in Tag order and sorted by name within each Tag. Skips `peerDependencies` and `bundledDependencies`. Duplicate name: first Tag in order `dependencies`, `devDependencies`, `optionalDependencies`. Supports npm package-lock formats 1, 2, and 3; other formats and lockfile errors leave `resolved_version` empty and do not prevent parsing the manifest. Only exact root entries for manifest dependencies can populate `resolved_version`; nested/transitive entries never add Cards or set a direct version. `version` is always the declared string. See [ADR-0027](adr/0027-direct-lockfile-version-enrichment.md).
+Reads the root `package.json` and, when available, the adjacent root `package-lock.json`. Rejects manifest files larger than 4 MiB. Reads at most 64 MiB of lockfile data. Ordinary Scan, Check, and MCP ignore `workspaces` and nested manifests. The parser emits directs from `dependencies`, `devDependencies`, `optionalDependencies`, in Tag order and sorted by name within each Tag. Skips `peerDependencies` and `bundledDependencies`. Duplicate name: first Tag in order `dependencies`, `devDependencies`, `optionalDependencies`. Supports npm package-lock formats 1, 2, and 3; other formats and lockfile errors leave `resolved_version` empty and do not prevent parsing the manifest. Only exact root entries for manifest dependencies can populate `resolved_version`; nested/transitive entries never add Cards or set a direct version. `version` is always the declared string. See [ADR-0027](adr/0027-direct-lockfile-version-enrichment.md).
 
 Requires ADR-0002, ADR-0011.
 
-## Workspace Deck (implementation pending)
+## Workspace Deck
 
-[ADR-0031](adr/0031-opt-in-npm-workspace-deck.md) defines a future CLI mode.
-Current builds still use the root-only contract above.
+[ADR-0031](adr/0031-opt-in-npm-workspace-deck.md) defines this additive CLI
+mode. Ordinary Scan, Check, and MCP use the root-only contract above.
 
 ### Activation and discovery
 
@@ -185,8 +184,9 @@ Current builds still use the root-only contract above.
   handle. Reject links and junctions in selected paths below the root,
   including manifest files. Keep reads confined during concurrent changes.
 - The root and every member must be JSON objects and follow the existing
-  direct-dependency rules. An omitted `name` or an empty string has no label. A present `name` must
-  be a string. Validate nonempty names with depdeck's npm name validator.
+  direct-dependency rules. An omitted `name` or an empty string has no label.
+  A present `name` must be a string. Validate nonempty names with depdeck's npm
+  name validator.
   Reject duplicate nonempty member names. The root name is a Deck label and
   does not enter the member-name index.
 

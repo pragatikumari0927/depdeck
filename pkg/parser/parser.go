@@ -69,39 +69,47 @@ func ParseFile(path string) ([]types.Dependency, error) {
 	if m == nil {
 		return nil, fmt.Errorf("parse %q: manifest must be a JSON object", path)
 	}
+	out := directDependencies(*m)
+	applyVersions(out, packageLockVersions(filepath.Join(filepath.Dir(path), "package-lock.json"), out))
+	return out, nil
+}
+
+func directDependencies(m manifest) []types.Dependency {
 	seen := map[string]struct{}{}
-	var out []types.Dependency
+	out := []types.Dependency{}
 	out = appendBucket(out, seen, m.Dependencies, types.TagDependencies)
 	out = appendBucket(out, seen, m.DevDependencies, types.TagDevDependencies)
-	out = appendBucket(out, seen, m.OptionalDependencies, types.TagOptionalDependencies)
-	if out == nil {
-		out = []types.Dependency{}
+	return appendBucket(out, seen, m.OptionalDependencies, types.TagOptionalDependencies)
+}
+
+func applyVersions(deps []types.Dependency, versions map[string]string) {
+	for i := range deps {
+		deps[i].ResolvedVersion = versions[deps[i].Name]
 	}
-	resolved := packageLockVersions(filepath.Join(filepath.Dir(path), "package-lock.json"), out)
-	for i := range out {
-		out[i].ResolvedVersion = resolved[out[i].Name]
-	}
-	return out, nil
 }
 
 // packageLockVersions reads only direct package entries from supported npm
 // package-lock formats. A missing, malformed, unsupported, or oversized lock
 // file leaves resolved versions empty and does not prevent reading the Roster.
 func packageLockVersions(path string, deps []types.Dependency) map[string]string {
-	versions := make(map[string]string)
 	if len(deps) == 0 {
-		return versions
+		return nil
 	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPackageLockSize {
-		return versions
+		return nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return versions
+		return nil
 	}
 	defer func() { _ = f.Close() }()
-	info, err = f.Stat()
+	return lockVersions(f, deps)
+}
+
+func lockVersions(f *os.File, deps []types.Dependency) map[string]string {
+	versions := make(map[string]string)
+	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPackageLockSize {
 		return versions
 	}

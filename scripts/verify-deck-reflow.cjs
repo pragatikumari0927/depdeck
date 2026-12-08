@@ -17,8 +17,10 @@ const expected = {
 };
 const expectedAtlas = { Legendary: '1 Card', Epic: '1 Card', Rare: '1 Card', Common: '1 Card', Unknown: '3 Cards' };
 
-function makeFixture() {
-  const result = spawnSync('go', ['run', './scripts/browser-fixture'], {
+function makeFixture(grouped) {
+  const args = ['run', './scripts/browser-fixture'];
+  if (grouped) args.push('--workspaces');
+  const result = spawnSync('go', args, {
     cwd: repo,
     encoding: 'buffer',
     maxBuffer: 4 * 1024 * 1024,
@@ -28,11 +30,12 @@ function makeFixture() {
   return result.stdout;
 }
 
-async function checkBrowser() {
+async function checkBrowser(grouped) {
+  console.log(grouped ? 'Workspace Deck' : 'Single-Roster Deck');
   const profile = await mkdtemp(path.join(tmpdir(), 'depdeck-browser-'));
   const firstDeck = path.join(profile, 'deck.html');
-  const first = makeFixture();
-  const second = makeFixture();
+  const first = makeFixture(grouped);
+  const second = makeFixture(grouped);
   assert.deepEqual(first, second, 'identical fixture assessments must produce identical HTML bytes');
   await writeFile(firstDeck, first);
 
@@ -192,13 +195,35 @@ async function checkBrowser() {
     }
     assert.equal(focusedFilter, true, 'keyboard navigation reaches a filter with a visible focus outline');
 
+    if (grouped) {
+      assert.equal(await evaluate('document.querySelectorAll(".workspace-section").length'), 3);
+      const local = await evaluate('(() => {' +
+        'const card = [...document.querySelectorAll(".card")].find(item => item.textContent.includes("Local workspace reference"));' +
+        'return {rarity: card.dataset.rarity, hasStats: Boolean(card.querySelector(".stats,.notice,.flavor"))};' +
+      '})()');
+      assert.deepEqual(local, {rarity: 'Unknown', hasStats: false}, 'local references have no npm statistics, warning, or Flavor');
+      let focusedSection = false;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        focusedSection = await evaluate('(() => { const el = document.activeElement; return Boolean(el?.matches(".workspace-nav a") && getComputedStyle(el).outlineStyle !== "none"); })()');
+        if (focusedSection) break;
+      }
+      assert.ok(focusedSection, 'keyboard navigation reaches a workspace link with visible focus');
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      assert.equal(await evaluate('location.hash'), '#workspace-section-1');
+      assert.equal(await evaluate('document.activeElement.id'), 'workspace-section-1');
+      console.log('Workspace sections and keyboard navigation: passed');
+    }
+
     for (const width of [320, 390, 768, 1024, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1050, deviceScaleFactor: 1, mobile: false });
       for (const scale of [100, 200]) {
         const result = await evaluate('(() => {' +
           'document.documentElement.style.fontSize = ' + JSON.stringify(scale + '%') + ';' +
           'const root = document.documentElement;' +
-          'const targets = document.querySelectorAll(".masthead, .masthead h1, .summary dt, .atlas-row, .stats dd, .notice");' +
+          'const targets = document.querySelectorAll(".masthead, .masthead h1, .summary dt, .atlas-row, .stats dd, .notice, .workspace-section-heading");' +
           'return { width: root.clientWidth, scrollWidth: root.scrollWidth,' +
           'overflow: [...targets].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()) };' +
           '})()');
@@ -222,7 +247,7 @@ async function checkBrowser() {
   }
 }
 
-checkBrowser().catch(error => {
+checkBrowser(false).then(() => checkBrowser(true)).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

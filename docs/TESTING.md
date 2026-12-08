@@ -87,8 +87,10 @@ The test builds a temporary Deck by running
 fixture is synthetic, includes the curated `vite` artwork, generated fallback
 artwork, all five Rarity states, all three dependency groups, degraded Cards,
 and hostile package text. It does not contact npm or use a project cache. The
-test renders it twice and compares the output bytes
-before opening the first Deck as a local file in Chromium.
+test renders the single-Roster and Workspace Deck fixtures twice and compares
+the output bytes before opening each Deck as a local file in Chromium. The
+Workspace Deck includes a local reference and checks keyboard navigation
+between manifest sections.
 
 The browser check covers:
 
@@ -106,6 +108,7 @@ Run the check locally with Node 24 and a Chromium executable:
 
 ```sh
 go run ./scripts/browser-fixture > /tmp/depdeck-browser-fixture.html
+go run ./scripts/browser-fixture --workspaces > /tmp/depdeck-workspace-fixture.html
 node scripts/verify-deck-reflow.cjs /path/to/chromium
 ```
 

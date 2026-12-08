@@ -31,7 +31,7 @@ Index only. Reasoning lives in `docs/adr/`.
 | D-025 | MCP can create a Deck with the canonical HTML renderer | [0025](adr/0025-mcp-canonical-deck-renderer.md) |
 | D-026 | Exact-name local package artwork with deterministic fallback | [0026](adr/0026-offline-package-artwork.md) |
 | D-027 | Read supported npm lockfiles for direct resolved versions only | [0027](adr/0027-direct-lockfile-version-enrichment.md) |
-| D-031 | Opt-in CLI npm Workspace Deck (implementation pending) | [0031](adr/0031-opt-in-npm-workspace-deck.md) |
+| D-031 | Opt-in CLI npm Workspace Deck | [0031](adr/0031-opt-in-npm-workspace-deck.md) |
 
 ## Standing conventions
 

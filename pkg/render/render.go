@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/pkg/types"
@@ -47,9 +48,20 @@ type deckCard struct {
 	Published      string
 	Journal        [2]string
 	Notices        []archiveNotice
+	LocalPath      string
+	Grouped        bool
+}
+
+type sectionView struct {
+	ID    string
+	Path  string
+	Name  string
+	Cards []deckCard
 }
 
 type deckView struct {
+	WorkspaceTitle string
+	Sections       []sectionView
 	Cards          []deckCard
 	ArtworkSymbols []artworkSymbol
 	Atlas          [len(rarityTiers)]atlasRow
@@ -97,43 +109,95 @@ func makeCard(dep types.Dependency, tier rarityTier) deckCard {
 
 // Render writes deterministic, escaped Deck HTML to w.
 func Render(deps []types.Dependency, w io.Writer) error {
-	ordered := make([]types.Dependency, len(deps))
-	copy(ordered, deps)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		if ordered[i].Name != ordered[j].Name {
-			return ordered[i].Name < ordered[j].Name
+	deck := newDeckBuilder()
+	deck.addCards(cardEntries(deps), false)
+	return deckTpl.Execute(w, deck.view)
+}
+
+// Workspace writes one Deck with an ordered section per workspace roster.
+func Workspace(data types.WorkspaceDeckData, w io.Writer) error {
+	deck := newDeckBuilder()
+	deck.view.WorkspaceTitle = "npm Workspace Deck"
+	for i, section := range data.Workspaces {
+		if section.Path == "." && section.Name != "" {
+			deck.view.WorkspaceTitle = section.Name
 		}
-		return ordered[i].Tag < ordered[j].Tag
-	})
-	view := deckView{Cards: make([]deckCard, 0, len(ordered))}
-	for i, tier := range rarityTiers {
-		view.Atlas[i].rarityTier = tier
+		entries := cardEntries(section.Dependencies)
+		for _, local := range section.LocalReferences {
+			entries = append(entries, cardEntry{
+				Dependency: types.Dependency{Name: local.Name, Version: local.Version, Tag: local.Tag},
+				localPath:  local.WorkspacePath,
+			})
+		}
+		start := len(deck.view.Cards)
+		deck.addCards(entries, true)
+		deck.view.Sections = append(deck.view.Sections, sectionView{
+			ID: "workspace-section-" + strconv.Itoa(i+1), Path: section.Path, Name: section.Name,
+			Cards: deck.view.Cards[start:],
+		})
 	}
-	tags := make(map[types.Tag]struct{})
-	seenArtwork := make(map[string]struct{})
-	for _, dep := range ordered {
+	return deckTpl.Execute(w, deck.view)
+}
+
+type cardEntry struct {
+	types.Dependency
+	localPath string
+}
+
+func cardEntries(deps []types.Dependency) []cardEntry {
+	entries := make([]cardEntry, len(deps))
+	for i, dep := range deps {
+		entries[i].Dependency = dep
+	}
+	return entries
+}
+
+type deckBuilder struct {
+	view        deckView
+	tags        map[types.Tag]struct{}
+	seenArtwork map[string]struct{}
+}
+
+func newDeckBuilder() deckBuilder {
+	deck := deckBuilder{tags: make(map[types.Tag]struct{}), seenArtwork: make(map[string]struct{})}
+	for i, tier := range rarityTiers {
+		deck.view.Atlas[i].rarityTier = tier
+	}
+	return deck
+}
+
+func (d *deckBuilder) addCards(entries []cardEntry, grouped bool) {
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].Name != entries[j].Name {
+			return entries[i].Name < entries[j].Name
+		}
+		return entries[i].Tag < entries[j].Tag
+	})
+	for _, entry := range entries {
+		dep := entry.Dependency
 		tier := rarityIndex(dep)
-		view.Atlas[tier].Count++
+		d.view.Atlas[tier].Count++
 		card := makeCard(dep, rarityTiers[tier])
+		card.LocalPath = entry.localPath
+		card.Grouped = grouped
 		art, symbol := artworkFor(dep.Name)
 		card.ArtworkID = art.ID
 		card.ArtworkKind = art.Kind
 		card.ArtworkViewBox = symbol.ViewBox
-		if _, exists := seenArtwork[symbol.ID]; !exists {
-			seenArtwork[symbol.ID] = struct{}{}
-			view.ArtworkSymbols = append(view.ArtworkSymbols, symbol)
+		if _, exists := d.seenArtwork[symbol.ID]; !exists {
+			d.seenArtwork[symbol.ID] = struct{}{}
+			d.view.ArtworkSymbols = append(d.view.ArtworkSymbols, symbol)
 		}
-		view.Cards = append(view.Cards, card)
+		d.view.Cards = append(d.view.Cards, card)
 		if card.TagLabel != "" {
-			tags[dep.Tag] = struct{}{}
+			d.tags[dep.Tag] = struct{}{}
 		}
 		switch card.Tier.Label {
 		case string(types.RarityLegendary):
-			view.Legendary++
+			d.view.Legendary++
 		case "Unknown":
-			view.Unknown++
+			d.view.Unknown++
 		}
 	}
-	view.TagCount = len(tags)
-	return deckTpl.Execute(w, view)
+	d.view.TagCount = len(d.tags)
 }

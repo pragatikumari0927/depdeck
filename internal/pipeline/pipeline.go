@@ -92,12 +92,24 @@ func Run(ctx context.Context, path string, opt Options) ([]types.Dependency, err
 	if err != nil {
 		return nil, &ManifestError{Path: manifest, error: err}
 	}
+	sortDependencies(deps)
+	if err := assessAll(ctx, deps, opt); err != nil {
+		return nil, err
+	}
+	return deps, nil
+}
+
+func sortDependencies(deps []types.Dependency) {
 	sort.SliceStable(deps, func(i, j int) bool {
 		if deps[i].Name != deps[j].Name {
 			return deps[i].Name < deps[j].Name
 		}
 		return deps[i].Tag < deps[j].Tag
 	})
+}
+
+// assessAll fills the ordered dependency slots with a single clock and worker pool.
+func assessAll(ctx context.Context, deps []types.Dependency, opt Options) error {
 	now := opt.Now()
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -126,19 +138,16 @@ func Run(ctx context.Context, path string, opt Options) ([]types.Dependency, err
 		case <-ctx.Done():
 			close(jobs)
 			wg.Wait()
-			return nil, ctx.Err()
+			return ctx.Err()
 		case jobs <- i:
 		}
 	}
 	close(jobs)
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	return deps, nil
+	return firstErr
 }
 
 func assess(ctx context.Context, original types.Dependency, now time.Time, opt Options) (result types.Dependency, err error) {

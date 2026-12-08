@@ -564,6 +564,56 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 	})
 
 	ctx, session := connectMCP(t, command)
+	t.Run("workspace_CLI_opt_in_and_MCP_root_only", func(t *testing.T) {
+		project := manifest(t, "npm workspace", `{"workspaces":["member"],"dependencies":{"fresh":"*"}}`)
+		member := filepath.Join(project, "member")
+		if err := os.Mkdir(member, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(member, "package.json"),
+			[]byte(`{"name":"local-member","devDependencies":{"missing-downloads":"*"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		stdout, _ := cliResult(t, command, 0, "scan", "--workspaces", "--json", project)
+		grouped := struct {
+			SchemaVersion string                  `json:"schema_version"`
+			Tool          string                  `json:"tool"`
+			Data          types.WorkspaceDeckData `json:"data"`
+		}{}
+		if err := json.Unmarshal([]byte(stdout), &grouped); err != nil {
+			t.Fatal(err)
+		}
+		if grouped.SchemaVersion != "1.2" || grouped.Tool != "list_workspace_decks" || len(grouped.Data.Workspaces) != 2 {
+			t.Fatalf("unexpected grouped response: %s", stdout)
+		}
+		memberDeck := grouped.Data.Workspaces[1]
+		if memberDeck.Path != "member" || len(memberDeck.Dependencies) != 1 ||
+			len(memberDeck.Dependencies[0].Errors) != 1 || memberDeck.Dependencies[0].Errors[0].Kind != types.FetchNotFound {
+			t.Fatalf("missing npm facts did not stay on the member Card: %+v", memberDeck)
+		}
+		_, _ = cliResult(t, command, 2, "check", "--workspaces", project)
+		ordinary := callData(ctx, t, session, "list_deck", map[string]any{"path": project})
+		root := decodeData[types.DeckData](t, ordinary, "list_deck", "dev")
+		if len(root.Dependencies) != 1 || root.Dependencies[0].Name != "fresh" {
+			t.Fatalf("MCP listed a member dependency: %s", ordinary)
+		}
+		checked := callData(ctx, t, session, "check_deck", map[string]any{"path": project})
+		check := decodeData[types.CheckData](t, checked, "check_deck", "dev")
+		if len(check.Dependencies) != 1 || check.Dependencies[0].Name != "fresh" {
+			t.Fatalf("MCP checked a member dependency: %s", checked)
+		}
+		_ = callData(ctx, t, session, "render_deck", map[string]any{"path": project})
+		html, readErr := os.ReadFile(filepath.Join(project, "deck.html"))
+		if readErr != nil || bytes.Contains(html, []byte("missing-downloads")) || bytes.Contains(html, []byte("Workspace sections")) {
+			t.Fatalf("MCP root-only render gave an unexpected Deck: %v", readErr)
+		}
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_deck",
+			Arguments: map[string]any{"path": project, "workspaces": true}})
+		if err != nil || !result.IsError {
+			t.Fatalf("MCP accepted CLI-only argument: %+v, %v", result, err)
+		}
+	})
 	failed := manifest(t, "all unavailable", `{"dependencies":{"missing":"*","rate":"*","broken":"*"}}`)
 	rawDeck := callData(ctx, t, session, "list_deck", map[string]any{"path": failed})
 	deck = decodeData[types.DeckData](t, rawDeck, "list_deck", "dev")

@@ -1,5 +1,6 @@
 {
   "name": "pkg-a",
+  "workspaces": ["ignored/*"],
   "dependencies": {
     "nested-only": "^2.0.0"
   }
