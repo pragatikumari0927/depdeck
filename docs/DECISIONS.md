@@ -32,16 +32,17 @@ Index only. Reasoning lives in `docs/adr/`.
 | D-026 | Exact-name local package artwork with deterministic fallback | [0026](adr/0026-offline-package-artwork.md) |
 | D-027 | Read supported npm lockfiles for direct resolved versions only | [0027](adr/0027-direct-lockfile-version-enrichment.md) |
 | D-031 | Opt-in CLI npm Workspace Deck | [0031](adr/0031-opt-in-npm-workspace-deck.md) |
+| D-032 | Opt-in GitHub repository facts (implementation pending) | [0032](adr/0032-opt-in-github-enrichment.md) |
 
 ## Standing conventions
 
 - Pipeline is a library: no `os.Stdout`, `flag.Parse`, or `os.Exit`.
-- v1 `FetchError.Source` is always `"npm"`; do not invent a second Source.
+- Top-level Fetch errors use Source `"npm"`. D-032 adds Source `"github"` only inside the opt-in `github.error` result.
 - HTML is byte-identical for the same input; JSON is not (`generated_at` on the envelope).
-- Tests never call live npm; use fixtures and `--no-cache`.
+- Use local fixtures for npm and GitHub. Tests never call either live service.
 - Tag is a single string enum (`dependencies` | `devDependencies` | `optionalDependencies`).
 - `--flavor=ai` errors (CLI exit 2); never silent fallback to `rule`.
 
 ## v2
 
-Deferred: GitHub enrichment, `--flavor=ai` runtime, `depdeck serve`, audit/compare MCP tools, private-registry auth, transitives on the Deck. Reading Yarn and pnpm lockfiles remains deferred.
+Deferred: `--flavor=ai` runtime, `depdeck serve`, audit/compare MCP tools, private-registry auth, transitives on the Deck. Reading Yarn and pnpm lockfiles remains deferred.
