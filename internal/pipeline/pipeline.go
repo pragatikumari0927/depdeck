@@ -174,6 +174,9 @@ func assessWithDeclared(ctx context.Context, original types.Dependency, declared
 		published, _ = time.Parse(time.RFC3339, facts.LastPublish)
 	}
 	out := stats.Apply(original, facts.WeeklyDownloads, published, now, facts.License, facts.Errors)
+	if len(facts.Errors) == 0 {
+		out.UnpackedSizeBytes = facts.UnpackedSizeBytes
+	}
 	if err := flavor.ApplyMode(&out, opt.Flavor); err != nil {
 		return original, err
 	}

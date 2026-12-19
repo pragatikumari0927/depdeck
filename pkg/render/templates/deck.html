@@ -16,6 +16,7 @@
   <div><dt>Assessed version published</dt><dd{{ if not .Published }} class="unavailable"{{ end }}>{{ with .Published }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
   <div><dt>Chaos</dt><dd{{ if not .Chaos }} class="unavailable"{{ end }}>{{ with .Chaos }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
   <div><dt>License</dt><dd{{ if not .License }} class="unavailable"{{ end }}>{{ with .License }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
+  <div><dt>Package size (unpacked)</dt><dd{{ if not .UnpackedSizeBytes }} class="unavailable"{{ end }}>{{ .PackageSize }}</dd></div>
   </dl>
   <section class="journal">
   {{ if .Grouped }}<h5>Field Journal</h5>{{ else }}<h4>Field Journal</h4>{{ end }}
@@ -373,6 +374,7 @@
     }
     .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
     .stats div { padding: var(--space-2); border: 1px solid var(--archive-line); background: var(--archive-panel); }
+    .stats div:last-child { grid-column: 1 / -1; }
     .stats dd { margin-top: var(--space-1); font: 700 0.875rem/1.3 var(--font-display); }
     .stats .unavailable { color: var(--archive-muted); font-weight: 400; }
     .journal {
