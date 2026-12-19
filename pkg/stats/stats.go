@@ -51,6 +51,7 @@ func DefaultPolicy() types.CheckPolicy {
 // Apply clears stale facts and adds the latest successful enrichment or errors.
 func Apply(dep types.Dependency, weekly *int, lastPublish, now time.Time, license string, fetchErrs []types.FetchError) types.Dependency {
 	out := dep
+	out.UnpackedSizeBytes = nil
 	if len(fetchErrs) > 0 {
 		out.Errors = fetchErrs
 		out.Rarity = ""

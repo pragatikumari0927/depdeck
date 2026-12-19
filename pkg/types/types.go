@@ -65,40 +65,43 @@ type FetchError struct {
 
 // Dependency contains a project's declared dependency and its npm facts.
 type Dependency struct {
-	Name            string       `json:"name"`
-	Version         string       `json:"version"`
-	ResolvedVersion string       `json:"resolved_version,omitempty"`
-	Tag             Tag          `json:"tag"`
-	WeeklyDownloads *int         `json:"weekly_downloads,omitempty"`
-	Rarity          Rarity       `json:"rarity,omitempty"`
-	Chaos           *float64     `json:"chaos,omitempty"`
-	LastPublish     string       `json:"last_publish,omitempty"`
-	License         string       `json:"license,omitempty"`
-	FlavorText      string       `json:"flavor_text,omitempty"`
-	SpecialMove     string       `json:"special_move,omitempty"`
-	FlavorSource    FlavorSource `json:"flavor_source,omitempty"`
-	Errors          []FetchError `json:"errors,omitempty"`
+	Name              string       `json:"name"`
+	Version           string       `json:"version"`
+	ResolvedVersion   string       `json:"resolved_version,omitempty"`
+	Tag               Tag          `json:"tag"`
+	WeeklyDownloads   *int         `json:"weekly_downloads,omitempty"`
+	UnpackedSizeBytes *int64       `json:"unpacked_size_bytes,omitempty"`
+	Rarity            Rarity       `json:"rarity,omitempty"`
+	Chaos             *float64     `json:"chaos,omitempty"`
+	LastPublish       string       `json:"last_publish,omitempty"`
+	License           string       `json:"license,omitempty"`
+	FlavorText        string       `json:"flavor_text,omitempty"`
+	SpecialMove       string       `json:"special_move,omitempty"`
+	FlavorSource      FlavorSource `json:"flavor_source,omitempty"`
+	Errors            []FetchError `json:"errors,omitempty"`
 }
 
 // Card contains the assessed facts for a package queried outside a Roster.
 type Card struct {
-	Name            string       `json:"name"`
-	WeeklyDownloads *int         `json:"weekly_downloads,omitempty"`
-	Rarity          Rarity       `json:"rarity,omitempty"`
-	Chaos           *float64     `json:"chaos,omitempty"`
-	LastPublish     string       `json:"last_publish,omitempty"`
-	License         string       `json:"license,omitempty"`
-	FlavorText      string       `json:"flavor_text,omitempty"`
-	SpecialMove     string       `json:"special_move,omitempty"`
-	FlavorSource    FlavorSource `json:"flavor_source,omitempty"`
-	Errors          []FetchError `json:"errors,omitempty"`
+	Name              string       `json:"name"`
+	WeeklyDownloads   *int         `json:"weekly_downloads,omitempty"`
+	UnpackedSizeBytes *int64       `json:"unpacked_size_bytes,omitempty"`
+	Rarity            Rarity       `json:"rarity,omitempty"`
+	Chaos             *float64     `json:"chaos,omitempty"`
+	LastPublish       string       `json:"last_publish,omitempty"`
+	License           string       `json:"license,omitempty"`
+	FlavorText        string       `json:"flavor_text,omitempty"`
+	SpecialMove       string       `json:"special_move,omitempty"`
+	FlavorSource      FlavorSource `json:"flavor_source,omitempty"`
+	Errors            []FetchError `json:"errors,omitempty"`
 }
 
 // StandaloneCard projects an assessed Dependency without its Roster fields.
 func (d Dependency) StandaloneCard() Card {
 	return Card{
 		Name: d.Name, WeeklyDownloads: d.WeeklyDownloads, Rarity: d.Rarity,
-		Chaos: d.Chaos, LastPublish: d.LastPublish, License: d.License,
+		UnpackedSizeBytes: d.UnpackedSizeBytes,
+		Chaos:             d.Chaos, LastPublish: d.LastPublish, License: d.License,
 		FlavorText: d.FlavorText, SpecialMove: d.SpecialMove,
 		FlavorSource: d.FlavorSource, Errors: d.Errors,
 	}
