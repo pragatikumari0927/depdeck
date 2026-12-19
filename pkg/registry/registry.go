@@ -320,6 +320,24 @@ type packument struct {
 
 type versionMeta struct {
 	License json.RawMessage `json:"license"`
+	Dist    versionDist     `json:"dist,omitzero"`
+}
+
+type versionDist struct {
+	UnpackedSize *int64 `json:"unpackedSize"`
+}
+
+// A malformed optional dist must not discard the version's other facts.
+func (d *versionDist) UnmarshalJSON(raw []byte) error {
+	type fields versionDist
+	var v fields
+	*d = versionDist{}
+	// Keep integers exact for JSON consumers that use binary64 numbers.
+	const maxSafeInteger = 1<<53 - 1
+	if json.Unmarshal(raw, &v) == nil && v.UnpackedSize != nil && *v.UnpackedSize >= 0 && *v.UnpackedSize <= maxSafeInteger {
+		*d = versionDist(v)
+	}
+	return nil
 }
 
 var errNoCompatibleVersion = errors.New("no published version matches the declared range")
@@ -359,7 +377,10 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 	if selected == "" || !ok {
 		return nil, errNoCompatibleVersion
 	}
-	dep := &types.Dependency{Name: name, Version: declared, License: licenseString(meta.License)}
+	dep := &types.Dependency{
+		Name: name, Version: declared, License: licenseString(meta.License),
+		UnpackedSizeBytes: meta.Dist.UnpackedSize,
+	}
 	if ts, ok := p.Time[selected]; ok {
 		if published, err := time.Parse(time.RFC3339Nano, ts); err == nil {
 			dep.LastPublish = published.UTC().Format(time.RFC3339)
@@ -510,7 +531,7 @@ func readBounded(r io.Reader, limit int64) ([]byte, error) {
 }
 
 // slimMetadata streams a full npm packument and keeps only the fields depdeck
-// uses: name, dist-tags, per-version license, and the time map. Abbreviated
+// uses: name, dist-tags, per-version license and size, and the time map. Abbreviated
 // packuments (Accept: application/vnd.npm.install-v1+json) omit both license
 // and the per-version time map, so they cannot replace the full document.
 func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
@@ -525,10 +546,27 @@ func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(slim)) > retainLimit {
-		return nil, errResponseTooLarge
+	if int64(len(slim)) <= retainLimit {
+		return slim, nil
 	}
-	return slim, nil
+	// Preserve previously usable packuments at the retention limit.
+	hasSizes := false
+	for _, v := range p.Versions {
+		if v != nil && v.Dist.UnpackedSize != nil {
+			v.Dist = versionDist{}
+			hasSizes = true
+		}
+	}
+	if hasSizes {
+		slim, err = json.Marshal(p)
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(slim)) <= retainLimit {
+			return slim, nil
+		}
+	}
+	return nil, errResponseTooLarge
 }
 
 // capReader counts bytes and fails when the read exceeds limit. One extra byte

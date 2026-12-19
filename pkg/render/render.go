@@ -7,6 +7,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/pkg/types"
@@ -50,6 +51,20 @@ type deckCard struct {
 	Notices        []archiveNotice
 	LocalPath      string
 	Grouped        bool
+}
+
+func (c deckCard) PackageSize() string {
+	if c.UnpackedSizeBytes == nil {
+		return "Unavailable"
+	}
+	size := float64(*c.UnpackedSizeBytes)
+	units := [...]string{"B", "KiB", "MiB", "GiB", "TiB", "PiB"}
+	i := 0
+	for size >= 1024 && i < len(units)-1 {
+		size /= 1024
+		i++
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(size, 'f', 1, 64), ".0") + " " + units[i]
 }
 
 type sectionView struct {

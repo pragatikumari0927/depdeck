@@ -509,6 +509,21 @@ func (w errWriter) Write([]byte) (int, error) {
 	return 0, w.err
 }
 
+func TestPackageSize(t *testing.T) {
+	for _, tc := range []struct {
+		size int64
+		want string
+	}{
+		{0, "0 B"}, {1023, "1023 B"}, {1024, "1 KiB"}, {1536, "1.5 KiB"},
+		{1 << 20, "1 MiB"}, {1 << 30, "1 GiB"}, {1 << 40, "1 TiB"}, {1<<53 - 1, "8 PiB"},
+	} {
+		card := deckCard{Dependency: types.Dependency{UnpackedSizeBytes: &tc.size}}
+		if got := card.PackageSize(); got != tc.want {
+			t.Errorf("%d bytes: got %q, want %q", tc.size, got, tc.want)
+		}
+	}
+}
+
 func TestDeckSizeFor47Cards(t *testing.T) {
 	deps := make([]types.Dependency, 47)
 	downloads := []int{0, 1000, 5000, 10000}

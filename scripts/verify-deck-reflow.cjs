@@ -131,6 +131,14 @@ async function checkBrowser(grouped) {
     }
     assert.equal(await evaluate('document.querySelectorAll(".card").length'), 7, 'fixture should contain seven Cards');
     assert.deepEqual(await activeAtlas(), expectedAtlas, 'Atlas counts must match the complete assessed Deck');
+    const sizes = await evaluate(`Object.fromEntries([...document.querySelectorAll(".card")].map(card => {
+      const label = [...card.querySelectorAll(".stats dt")].find(dt => dt.textContent === "Package size (unpacked)");
+      const value = label?.nextElementSibling;
+      return [card.querySelector(".name").textContent, value?.matches("dd") && value.checkVisibility() && value.textContent];
+    }))`);
+    assert.equal(sizes['runtime-legendary'], '240 KiB');
+    assert.equal(sizes.vite, '0 B');
+    assert.equal(sizes['development-epic'], 'Unavailable');
     const packageArtwork = await evaluate('(() => {' +
       'const arts = [...document.querySelectorAll(".package-art")];' +
       'const curated = arts.find(art => art.dataset.artwork === "vite");' +
