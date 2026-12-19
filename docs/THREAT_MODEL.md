@@ -31,7 +31,7 @@ ADR-0012 locks five threats and their mitigations. Keep each threat covered:
 | Cache file exhausts memory or supplies invalid data | Check file type, encoded size, decoded body size, entry structure, and freshness. | [Cache limit and corruption tests](../pkg/cache/cache_test.go) |
 | Package data injects HTML or terminal control sequences | Escape template values and quote package names in CLI warnings. | [Renderer tests](../pkg/render/render_test.go), [CLI tests](../internal/cli/cli_test.go) |
 | MCP peer sends an oversized frame or invalid arguments | Limit inbound frames to 16 MiB and validate tool arguments against explicit schemas. | [Stdio process tests](../cmd/depdeck/main_test.go) |
-| Output path overwrites the manifest | Compare file identities before assessment and before atomically replacing the destination. | [CLI process tests](../cmd/depdeck/main_test.go) |
+| CLI output overwrites a project input | Protect the selected manifests and root lockfile path. Compare original and current file identities before assessment and before atomic replacement. | [Root scan tests](../internal/cli/cli_test.go), [workspace tests](../internal/cli/workspaces_test.go) |
 | MCP Deck output escapes the project or replaces an existing file | Accept only a relative `.html` path, use `os.Root` to confine path resolution, and create with exclusive semantics. Do not create directories. | [MCP render path tests](../internal/mcp/render_deck_test.go) |
 
 ## Residual risks
