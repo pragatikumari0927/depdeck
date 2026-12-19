@@ -78,7 +78,8 @@ func cleanDeckOutput(output string) (string, error) {
 		return "", errors.New("set out to a relative .html path inside the project")
 	}
 	output = filepath.Clean(output)
-	if filepath.Ext(output) == "" || !strings.EqualFold(filepath.Ext(output), ".html") {
+	// Cleaning can expose a leading space after a removed directory.
+	if strings.TrimSpace(output) != output || !strings.EqualFold(filepath.Ext(output), ".html") {
 		return "", errors.New("set out to a relative .html path inside the project")
 	}
 	return output, nil

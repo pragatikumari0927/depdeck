@@ -323,6 +323,7 @@ type versionMeta struct {
 }
 
 var errNoCompatibleVersion = errors.New("no published version matches the declared range")
+var errInvalidMetadata = errors.New("invalid npm metadata JSON")
 var errResponseTooLarge = errors.New("registry response exceeds size limit")
 
 func parsePackument(name, declared, rangeText string, body []byte) (*types.Dependency, error) {
@@ -372,7 +373,29 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 
 func matches(c *semver.Constraints, candidate string) bool {
 	v, err := semver.NewVersion(candidate)
-	return err == nil && c.Check(v)
+	if err != nil || !c.Check(v) {
+		return false
+	}
+	if v.Prerelease() == "" {
+		return true
+	}
+	// Masterminds enables all prereleases for a comparator set containing
+	// one. npm requires a prerelease on this exact tuple in a matching set.
+	// String expands hyphen ranges and separates individual comparators.
+	for group := range strings.SplitSeq(c.String(), " || ") {
+		set, err := semver.NewConstraint(group)
+		if err != nil || !set.Check(v) {
+			continue
+		}
+		for _, term := range strings.Fields(group) {
+			bound, err := semver.NewVersion(strings.TrimLeft(term, "<>=!~^"))
+			if err == nil && bound.Prerelease() != "" && bound.Major() == v.Major() &&
+				bound.Minor() == v.Minor() && bound.Patch() == v.Patch() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func npmRange(declared string) (string, error) {
@@ -515,11 +538,24 @@ func readBounded(r io.Reader, limit int64) ([]byte, error) {
 // and the per-version time map, so they cannot replace the full document.
 func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 	var p packument
-	if err := json.NewDecoder(&capReader{r: r, limit: readLimit}).Decode(&p); err != nil {
-		if errors.Is(err, errResponseTooLarge) {
-			return nil, err
+	reader := &capReader{r: r, limit: readLimit}
+	dec := json.NewDecoder(reader)
+	err := dec.Decode(&p)
+	if err == nil {
+		// Only JSON whitespace may follow the document. Token avoids
+		// decoding a second object into memory.
+		if _, end := dec.Token(); end != io.EOF {
+			err = errInvalidMetadata
 		}
-		return nil, &metadataDecodeError{err: err}
+	}
+	if reader.n > readLimit {
+		return nil, errResponseTooLarge
+	}
+	if reader.readErr != nil {
+		return nil, reader.readErr
+	}
+	if err != nil {
+		return nil, errInvalidMetadata
 	}
 	slim, err := json.Marshal(p)
 	if err != nil {
@@ -534,9 +570,10 @@ func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 // capReader counts bytes and fails when the read exceeds limit. One extra byte
 // is allowed so a document that ends exactly on the limit is still accepted.
 type capReader struct {
-	r     io.Reader
-	n     int64
-	limit int64
+	r       io.Reader
+	n       int64
+	limit   int64
+	readErr error
 }
 
 func (c *capReader) Read(p []byte) (int, error) {
@@ -551,6 +588,9 @@ func (c *capReader) Read(p []byte) (int, error) {
 		p = p[:remain]
 	}
 	n, err := c.r.Read(p)
+	if err != nil && err != io.EOF {
+		c.readErr = err
+	}
 	c.n += int64(n)
 	if c.n > c.limit {
 		return n, errResponseTooLarge
@@ -587,27 +627,17 @@ func degraded(name string, kind types.FetchKind, detail string) *types.Dependenc
 }
 
 func requestFailure(err error) (types.FetchKind, string) {
-	var decode *metadataDecodeError
 	switch {
 	case errors.Is(err, errResponseTooLarge):
 		return types.FetchParse, "npm response exceeds size limit"
-	case errors.As(err, &decode):
-		return types.FetchParse, decode.Error()
+	case errors.Is(err, errInvalidMetadata):
+		return types.FetchParse, errInvalidMetadata.Error()
 	case errors.Is(err, context.DeadlineExceeded):
 		return types.FetchTimeout, "npm request timed out"
 	default:
 		return types.FetchNetwork, "npm request failed"
 	}
 }
-
-// metadataDecodeError marks a JSON error from streaming a packument so it is
-// classified as a parse failure, not a network failure.
-type metadataDecodeError struct {
-	err error
-}
-
-func (e *metadataDecodeError) Error() string { return e.err.Error() }
-func (e *metadataDecodeError) Unwrap() error { return e.err }
 
 func encodeName(name string) string {
 	return url.PathEscape(name)

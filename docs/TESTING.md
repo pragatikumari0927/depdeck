@@ -77,7 +77,7 @@ the HTML messages and the original JSON error kinds and publish date.
 The `browser` job in the test workflow runs an offline Chromium regression on
 pushes and pull requests. It is a separate status check and is not currently
 configured as a required branch-protection check. The job uses Node 24.22.3,
-Playwright 1.65.0 to install its matching Chromium build, and the Go 1.26.11
+the Playwright version pinned in [CI](../.github/workflows/test.yml) to install Chromium, and the Go 1.26.11
 minimum toolchain. It adds one Ubuntu runner and downloads Chromium plus its
 system libraries; the exact duration depends on GitHub-hosted runner cache and
 package download time.
@@ -166,9 +166,11 @@ go test ./pkg/registry -run '^$' -fuzz FuzzParsePackument -fuzztime 30s
 go test ./internal/mcp -run '^$' -fuzz FuzzCleanDeckOutput -fuzztime 30s
 ```
 
-The 47-package shared-pipeline benchmark uses a loopback npm fixture. It reports
-Go allocation totals (`B/op`), not process RSS, and does not include HTML
-rendering or operating-system process startup:
+The 47-package shared-pipeline benchmark uses a loopback npm fixture. Each
+cold scan starts with a fresh cache and must make 94 requests, one for metadata
+and one for downloads per package. Each timed warm scan must make zero requests.
+Check `requests/op` as well as the exit code. The benchmark reports Go allocations
+(`B/op`). It excludes process RSS, HTML rendering and process startup.
 
 ```sh
 go test ./internal/pipeline -run '^$' -bench BenchmarkPipelineColdWarmScan47 -benchmem -count=5 -benchtime=1x

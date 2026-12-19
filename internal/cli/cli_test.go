@@ -20,6 +20,55 @@ func (missingRegistry) Fetch(_ context.Context, name, version string) (*types.De
 	return &types.Dependency{Name: name, Version: version, Errors: []types.FetchError{{Source: "npm", Kind: types.FetchNotFound, Detail: "missing"}}}, nil
 }
 
+func TestScanProtectsRootLockfile(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	lock := filepath.Join(root, "package-lock.json")
+	registry := &workspaceFixtureRegistry{}
+	opt := pipeline.Options{Registry: registry}
+	reject := func(target string) {
+		t.Helper()
+		stdout, stderr, code := workspaceCLI(opt, "scan", "--out", target, root)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "overwrite") || len(registry.called) != 0 {
+			t.Fatalf("target %q: exit %d, stdout %q, stderr %q, calls %v", target, code, stdout, stderr, registry.called)
+		}
+	}
+	const original = `{"lockfileVersion":3,"packages":{}}`
+	writeWorkspaceFixture(t, root, "package-lock.json", original)
+	alias := filepath.Join(root, "alias.html")
+	if err := os.Link(lock, alias); err != nil {
+		t.Fatal(err)
+	}
+	reject(lock)
+	reject(alias)
+	for _, path := range []string{lock, alias} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != original {
+			t.Fatalf("changed %q: %v", path, err)
+		}
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	reject(lock)
+}
+
+func TestScanRechecksLockfileBeforeReplacement(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	lock, target := filepath.Join(root, "package-lock.json"), filepath.Join(root, "deck.html")
+	writeWorkspaceFixture(t, root, "package-lock.json", "{}")
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		return &types.Dependency{}, os.Link(lock, target)
+	})
+	_, stderr, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--out", target, root)
+	if code != 2 || !strings.Contains(stderr, "overwrite") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "{}" {
+		t.Fatalf("alias replaced: %v", err)
+	}
+}
+
 func TestJSONAndCheckExitWithInjectedRegistry(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(`{"dependencies":{"missing":"^1.0.0"}}`), 0600); err != nil {

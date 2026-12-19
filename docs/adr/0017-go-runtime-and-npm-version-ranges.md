@@ -2,7 +2,9 @@
 
 **Date:** 2026-11-02
 **Status:** accepted
-**Go minimum:** later superseded by [ADR-0020](0020-go-security-minimum.md) and then [ADR-0023](0023-go-patched-toolchains.md). The SDK and semver pins in this decision still apply.
+**Go minimum:** later superseded by [ADR-0020](0020-go-security-minimum.md) and then [ADR-0023](0023-go-patched-toolchains.md). The original dependency versions below record the decision at adoption.
+
+**Maintenance:** [PR #131](https://github.com/pragatikumari0927/depdeck/pull/131) updated the official MCP SDK from v1.9.0 to v1.9.1. See [go.mod](../../go.mod) for the current SDK and semver pins.
 
 ## Decision
 

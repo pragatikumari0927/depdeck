@@ -19,6 +19,7 @@ import (
 	"github.com/pragatikumari0927/depdeck/pkg/atomicfile"
 	"github.com/pragatikumari0927/depdeck/pkg/cache"
 	"github.com/pragatikumari0927/depdeck/pkg/flavor"
+	"github.com/pragatikumari0927/depdeck/pkg/parser"
 	"github.com/pragatikumari0927/depdeck/pkg/render"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
@@ -159,14 +160,15 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	}
 
 	target := *output
-	var manifestInfo os.FileInfo
+	var fileTarget string
+	var validate func() error
 	if !*jsonMode && target != "-" {
 		manifest, err := pipeline.ManifestPath(path)
 		if err != nil {
 			reportAssessmentError(stderr, err)
 			return 2
 		}
-		manifestInfo, err = os.Stat(manifest)
+		manifestInfo, err := os.Stat(manifest)
 		if err != nil {
 			reportManifestError(stderr, manifest, err)
 			return 2
@@ -175,7 +177,12 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		if target == "" {
 			target = filepath.Join(filepath.Dir(manifest), "deck.html")
 		}
-		if err := checkOutputTarget(target, manifestInfo); err != nil {
+		lock := filepath.Join(filepath.Dir(manifest), "package-lock.json")
+		// The optional lockfile may be absent. Protect its path either way.
+		lockInfo, _ := os.Stat(lock)
+		inputs := []parser.WorkspaceInput{{Path: manifest, Info: manifestInfo}, {Path: lock, Info: lockInfo}}
+		fileTarget, validate, err = prepareOutput(target, inputs, "the input manifest or lockfile")
+		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
@@ -200,7 +207,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		}
 		return 0
 	}
-	if err := writeHTML(target, manifestInfo, deps); err != nil {
+	if err := replaceHTML(fileTarget, func(w io.Writer) error { return render.Render(deps, w) }, validate); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
@@ -328,23 +335,27 @@ func warnings(deps []types.Dependency, stderr io.Writer) {
 	}
 }
 
-func checkOutputTarget(target string, manifest os.FileInfo) error {
-	info, err := os.Stat(target)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+// prepareOutput protects the selected inputs before assessment and immediately
+// before replacement. Both checks and the write use the same resolved directory.
+func prepareOutput(target string, inputs []parser.WorkspaceInput, label string) (string, func() error, error) {
+	path, err := outputPath(target)
 	if err != nil {
-		return fmt.Errorf("inspect output %q: %w", target, err)
+		return "", nil, err
 	}
-	if os.SameFile(manifest, info) {
-		return fmt.Errorf("output %q would overwrite the input manifest", target)
+	if err := checkScanOutput(path, inputs, label); err != nil {
+		return "", nil, err
 	}
-	return nil
-}
-
-func writeHTML(target string, manifest os.FileInfo, deps []types.Dependency) error {
-	return replaceHTML(target, func(w io.Writer) error { return render.Render(deps, w) },
-		func() error { return checkOutputTarget(target, manifest) })
+	validate := func() error {
+		current, err := outputPath(target)
+		if err != nil {
+			return err
+		}
+		if current != path {
+			return fmt.Errorf("output directory changed for %q", target)
+		}
+		return checkScanOutput(path, inputs, label)
+	}
+	return path, validate, nil
 }
 
 func replaceHTML(target string, write func(io.Writer) error, validate func() error) error {

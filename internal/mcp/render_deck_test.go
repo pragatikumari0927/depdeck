@@ -231,7 +231,7 @@ func TestMCPHandlesConcurrentAssessmentCalls(t *testing.T) {
 }
 
 func FuzzCleanDeckOutput(f *testing.F) {
-	for _, seed := range []string{"", "deck.html", "../outside.html", `C:\private\deck.html`, "nested/deck.HTML", "name.txt", "a/../../b.html"} {
+	for _, seed := range []string{"", "deck.html", "../outside.html", `C:\private\deck.html`, "nested/deck.HTML", "name.txt", "a/../../b.html", "0/../ 0000.html"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, requested string) {

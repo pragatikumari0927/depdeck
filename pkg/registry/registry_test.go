@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/pkg/cache"
@@ -753,6 +754,56 @@ func TestFetchKeepsHTTPStatusWhenErrorBodyIsOversized(t *testing.T) {
 				t.Fatalf("status %d: errors = %+v", tc.status, dep.Errors)
 			}
 		})
+	}
+}
+
+func TestLatestPrereleaseRequiresMatchingTupleInSameAlternative(t *testing.T) {
+	body := []byte(`{"name":"pkg","dist-tags":{"latest":"1.2.3-beta.2"},"versions":{
+		"1.2.3-beta.2":{"license":"beta"},"1.2.2":{"license":"stable"}}}`)
+	for _, tc := range []struct{ declared, want string }{
+		{"^1.0.0-beta.1", "stable"},
+		{">=1.2.1-beta.1 <2", "stable"},
+		{"^1.0.0-beta.1 || >=1.2.3-beta.3", "stable"},
+		{"^2 || >=1.2.3-beta.1 <1.2.3", "beta"},
+		{"1.2.2 - 1.2.3-beta.2", "beta"},
+	} {
+		dep, err := parsePackument("pkg", tc.declared, tc.declared, body)
+		if err != nil || dep.License != tc.want {
+			t.Errorf("%q: got %+v, %v; want %s", tc.declared, dep, err, tc.want)
+		}
+	}
+}
+
+func TestMetadataBodyFailures(t *testing.T) {
+	const valid = `{"name":"pkg","versions":{"1.0.0":{}}}`
+	for _, tc := range []struct {
+		name string
+		body io.Reader
+		kind types.FetchKind
+	}{
+		{"timeout", io.MultiReader(strings.NewReader("{"), iotest.ErrReader(context.DeadlineExceeded)), types.FetchTimeout},
+		{"transport", io.MultiReader(strings.NewReader("{"), iotest.ErrReader(errors.New("private detail"))), types.FetchNetwork},
+		{"trailing transport failure", io.MultiReader(strings.NewReader(valid), iotest.ErrReader(errors.New("private detail"))), types.FetchNetwork},
+		{"second value", strings.NewReader(valid + " {}"), types.FetchParse},
+		{"trailing garbage", strings.NewReader(valid + " garbage"), types.FetchParse},
+		{"truncated JSON", strings.NewReader("{"), types.FetchParse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := slimMetadata(tc.body, 1024, 1024)
+			if err == nil {
+				t.Fatal("accepted incomplete or malformed metadata")
+			}
+			kind, detail := requestFailure(err)
+			if kind != tc.kind || strings.Contains(detail, "private detail") {
+				t.Fatalf("got %s %q, want %s and a safe diagnostic", kind, detail, tc.kind)
+			}
+		})
+	}
+	if _, err := slimMetadata(strings.NewReader(valid+" \n"), int64(len(valid)+2), 1024); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := slimMetadata(strings.NewReader(valid+" "), int64(len(valid)), 1024); !errors.Is(err, errResponseTooLarge) {
+		t.Fatalf("extra byte at read limit: %v", err)
 	}
 }
 

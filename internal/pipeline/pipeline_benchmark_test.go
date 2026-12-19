@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +18,9 @@ import (
 )
 
 func BenchmarkPipelineColdWarmScan47(b *testing.B) {
+	var requests atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		if strings.HasPrefix(r.URL.Path, "/downloads/point/last-week/") {
 			_, _ = fmt.Fprint(w, `{"downloads":1250}`)
 			return
@@ -58,10 +61,21 @@ func BenchmarkPipelineColdWarmScan47(b *testing.B) {
 		return pipeline.Options{Cache: store, Registry: client, Now: func() time.Time { return fixedNow }}
 	}
 
+	checkRequests := func(b *testing.B, want int64) {
+		b.Helper()
+		b.StopTimer()
+		got := requests.Load()
+		b.ReportMetric(float64(got)/float64(b.N), "requests/op")
+		if got != want {
+			b.Fatalf("got %d fixture requests, want %d", got, want)
+		}
+	}
+
 	b.Run("cold", func(b *testing.B) {
+		requests.Store(0)
 		options := make([]pipeline.Options, b.N)
 		for i := range options {
-			options[i] = makeOptions(filepath.Join(root, fmt.Sprintf("cold-cache-%d", i)))
+			options[i] = makeOptions(b.TempDir())
 		}
 		b.ReportAllocs()
 		b.ResetTimer()
@@ -71,13 +85,15 @@ func BenchmarkPipelineColdWarmScan47(b *testing.B) {
 				b.Fatalf("cold scan returned %d Cards, error %v", len(deps), err)
 			}
 		}
+		checkRequests(b, 2*int64(b.N)*47)
 	})
 
 	b.Run("warm", func(b *testing.B) {
-		options := makeOptions(filepath.Join(root, "warm-cache"))
+		options := makeOptions(b.TempDir())
 		if deps, err := pipeline.Run(context.Background(), project, options); err != nil || len(deps) != 47 {
 			b.Fatalf("warmup scan returned %d Cards, error %v", len(deps), err)
 		}
+		requests.Store(0)
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
@@ -86,5 +102,6 @@ func BenchmarkPipelineColdWarmScan47(b *testing.B) {
 				b.Fatalf("warm scan returned %d Cards, error %v", len(deps), err)
 			}
 		}
+		checkRequests(b, 0)
 	})
 }
