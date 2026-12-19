@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,6 +20,204 @@ type missingRegistry struct{}
 
 func (missingRegistry) Fetch(_ context.Context, name, version string) (*types.Dependency, error) {
 	return &types.Dependency{Name: name, Version: version, Errors: []types.FetchError{{Source: "npm", Kind: types.FetchNotFound, Detail: "missing"}}}, nil
+}
+
+func TestScanProtectsRootLockfile(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	lock := filepath.Join(root, "package-lock.json")
+	registry := &workspaceFixtureRegistry{}
+	opt := pipeline.Options{Registry: registry}
+	reject := func(target string) {
+		t.Helper()
+		stdout, stderr, code := workspaceCLI(opt, "scan", "--out", target, root)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "overwrite") || len(registry.called) != 0 {
+			t.Fatalf("target %q: exit %d, stdout %q, stderr %q, calls %v", target, code, stdout, stderr, registry.called)
+		}
+	}
+	const original = `{"lockfileVersion":3,"packages":{}}`
+	writeWorkspaceFixture(t, root, "package-lock.json", original)
+	reject(lock)
+	if got, err := os.ReadFile(lock); err != nil || string(got) != original {
+		t.Fatalf("lockfile changed: %v", err)
+	}
+	alias := filepath.Join(root, "alias.html")
+	if err := os.Link(lock, alias); err != nil {
+		t.Fatal(err)
+	}
+	reject(alias)
+	if got, err := os.ReadFile(alias); err != nil || string(got) != original {
+		t.Fatalf("alias changed: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	reject(lock)
+	if _, err := os.Lstat(lock); !os.IsNotExist(err) {
+		t.Fatalf("missing lockfile path was used: %v", err)
+	}
+}
+
+func TestScanRechecksLockfileBeforeReplacement(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	lock, target := filepath.Join(root, "package-lock.json"), filepath.Join(root, "deck.html")
+	writeWorkspaceFixture(t, root, "package-lock.json", "{}")
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		return &types.Dependency{}, os.Link(lock, target)
+	})
+	_, stderr, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--out", target, root)
+	if code != 2 || !strings.Contains(stderr, "overwrite") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "{}" {
+		t.Fatalf("alias replaced: %v", err)
+	}
+}
+
+// Cancel on a degraded Card warning, after assessment and before file publication.
+type cancelOnWarning struct{ cancel context.CancelFunc }
+
+func (w cancelOnWarning) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("Warning:")) {
+		w.cancel()
+	}
+	return len(p), nil
+}
+
+func TestCanceledScanKeepsPreviousDeck(t *testing.T) {
+	for _, workspace := range []bool{false, true} {
+		root := t.TempDir()
+		writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+		writeWorkspaceFixture(t, root, "deck.html", "old")
+		ctx, cancel := context.WithCancel(context.Background())
+		args := []string{"scan"}
+		if workspace {
+			args = append(args, "--workspaces")
+		}
+		args = append(args, "--out", filepath.Join(root, "deck.html"), root)
+		code := Run(ctx, args, pipeline.Options{Registry: missingRegistry{}}, io.Discard, cancelOnWarning{cancel})
+		canceled := ctx.Err()
+		cancel()
+		got, err := os.ReadFile(filepath.Join(root, "deck.html"))
+		if canceled == nil || code != 2 || err != nil || string(got) != "old" {
+			t.Errorf("workspace=%t: canceled=%v exit=%d bytes=%d err=%v", workspace, canceled, code, len(got), err)
+		}
+	}
+}
+
+func TestFailedHTMLWritePreservesPreviousDeck(t *testing.T) {
+	dir := t.TempDir()
+	writeWorkspaceFixture(t, dir, "deck.html", "previous")
+	path := filepath.Join(dir, "deck.html")
+	failed := errors.New("injected failure")
+	err := replaceHTML(path, func(w io.Writer) error {
+		if _, err := io.WriteString(w, "partial"); err != nil {
+			return err
+		}
+		return failed
+	}, func() error {
+		t.Fatal("validated an incomplete write")
+		return nil
+	})
+	if !errors.Is(err, failed) {
+		t.Fatalf("write error: %v", err)
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("unexpected files %v, %v", files, err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "previous" {
+		t.Fatal("previous Deck lost")
+	}
+}
+
+func TestScanRechecksCurrentManifestIdentity(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	writeWorkspaceFixture(t, root, "next.html", "{}")
+	manifest, target := filepath.Join(root, "package.json"), filepath.Join(root, "next.html")
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		if err := os.Rename(manifest, manifest+".old"); err != nil {
+			return nil, err
+		}
+		return &types.Dependency{}, os.Link(target, manifest)
+	})
+	_, stderr, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--out", target, root)
+	if code != 2 || !strings.Contains(stderr, "overwrite") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "{}" {
+		t.Fatal("new manifest alias replaced")
+	}
+}
+
+func TestScanKeepsMovedInput(t *testing.T) {
+	root := t.TempDir()
+	const original = `{"dependencies":{"sample":"*"}}`
+	writeWorkspaceFixture(t, root, "package.json", original)
+	manifest, target := filepath.Join(root, "package.json"), filepath.Join(root, "moved.html")
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		if err := os.Rename(manifest, target); err != nil {
+			return nil, err
+		}
+		return &types.Dependency{}, os.WriteFile(manifest, []byte("{}"), 0600)
+	})
+	_, stderr, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--out", target, root)
+	if code != 2 || !strings.Contains(stderr, "overwrite") {
+		t.Errorf("exit %d: %s", code, stderr)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != original {
+		t.Fatal("moved manifest replaced")
+	}
+}
+
+func TestScanRefusesReplacedDirectoryAtSamePath(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	writeWorkspaceFixture(t, root, "out/deck.html", "previous")
+	dir := filepath.Join(root, "out")
+	target := filepath.Join(dir, "deck.html")
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		if err := os.Rename(dir, dir+".old"); err != nil {
+			return nil, err
+		}
+		if err := os.Mkdir(dir, 0700); err != nil {
+			return nil, err
+		}
+		return &types.Dependency{}, os.WriteFile(target, []byte("new occupant"), 0600)
+	})
+	_, stderr, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--out", target, root)
+	if code != 2 || !strings.Contains(stderr, "output directory changed") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "new occupant" {
+		t.Fatal("replaced unrelated file")
+	}
+}
+
+func TestScanRefusesRedirectedOutputDirectory(t *testing.T) {
+	root, first, second := t.TempDir(), t.TempDir(), t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	alias := filepath.Join(root, "out")
+	if err := os.Symlink(first, alias); err != nil {
+		t.Skipf("directory links unavailable: %v", err)
+	}
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		if err := os.Remove(alias); err != nil {
+			return nil, err
+		}
+		return &types.Dependency{}, os.Symlink(second, alias)
+	})
+	_, stderr, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--out", filepath.Join(alias, "deck.html"), root)
+	if code != 2 || !strings.Contains(stderr, "output directory changed") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for _, dir := range []string{first, second} {
+		if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+			t.Fatalf("unexpected files in %s: %v, %v", dir, files, err)
+		}
+	}
 }
 
 func TestJSONAndCheckExitWithInjectedRegistry(t *testing.T) {

@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/internal/pipeline"
@@ -36,19 +38,10 @@ func runWorkspaceScan(ctx context.Context, path, target string, jsonMode bool, o
 		target = filepath.Join(root, "workspace-deck.html")
 	}
 	var fileTarget string
-	validate := func() error {
-		resolved, err := workspaceOutputPath(target)
-		if err != nil {
-			return err
-		}
-		if fileTarget != "" && resolved != fileTarget {
-			return fmt.Errorf("output directory changed for %q", target)
-		}
-		fileTarget = resolved
-		return checkWorkspaceOutput(fileTarget, project.Inputs)
-	}
+	var validate func() error
 	if !jsonMode && target != "-" {
-		if err := validate(); err != nil {
+		fileTarget, validate, err = prepareOutput(ctx, target, project.Inputs, true)
+		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
@@ -125,12 +118,21 @@ func workspaceRoot(path string) (string, error) {
 
 // Resolve the directory before cleaning the path so a parent segment after a
 // directory alias still refers to the same destination during checks and writes.
-func workspaceOutputPath(target string) (string, error) {
+func outputPath(target string) (string, error) {
 	parent, name := filepath.Split(target)
 	if name == "" || name == "." || name == ".." {
 		return "", fmt.Errorf("output %q must name a file", target)
 	}
 	dir, err := filepath.EvalSymlinks(parentOrCurrent(parent))
+	// Windows reports ENOTDIR for junctions inside a path. Without a parent
+	// segment, cleaning cannot change its meaning. Still verify the directory
+	// identity and every input alias before using the destination.
+	if runtime.GOOS == "windows" && err == syscall.ENOTDIR {
+		rest := strings.TrimPrefix(parent, filepath.VolumeName(parent))
+		if !strings.Contains("/"+filepath.ToSlash(rest), "/../") {
+			return filepath.Abs(target)
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("inspect output directory %q: %w", parent, err)
 	}
@@ -144,28 +146,24 @@ func parentOrCurrent(parent string) string {
 	return parent
 }
 
-func checkWorkspaceOutput(targetPath string, inputs []parser.WorkspaceInput) error {
+func protectedInput(targetPath string, targetParent os.FileInfo, inputs []parser.WorkspaceInput) (string, error) {
 	targetInfo, err := os.Stat(targetPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("inspect output %q: %w", targetPath, err)
-	}
-	targetParent, err := os.Stat(filepath.Dir(targetPath))
-	if err != nil {
-		return fmt.Errorf("inspect output directory %q: %w", filepath.Dir(targetPath), err)
+		return "", fmt.Errorf("inspect output %q: %w", targetPath, err)
 	}
 	for _, input := range inputs {
 		inputPath, err := filepath.Abs(input.Path)
 		if err != nil {
-			return err
+			return "", err
 		}
-		if inputPath == targetPath || matchesWorkspaceInput(targetPath, targetInfo, targetParent, inputPath, input.Info) {
-			return fmt.Errorf("output %q would overwrite workspace input %q", targetPath, input.Path)
+		if inputPath == targetPath || matchesInput(targetPath, targetInfo, targetParent, inputPath, input.Info) {
+			return input.Path, nil
 		}
 	}
-	return nil
+	return "", nil
 }
 
-func matchesWorkspaceInput(targetPath string, targetInfo, targetParent os.FileInfo, inputPath string, original os.FileInfo) bool {
+func matchesInput(targetPath string, targetInfo, targetParent os.FileInfo, inputPath string, original os.FileInfo) bool {
 	if targetInfo != nil && original != nil && os.SameFile(targetInfo, original) {
 		return true
 	}

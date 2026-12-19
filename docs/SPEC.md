@@ -102,6 +102,7 @@ Flags for `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache
 - `--json`: envelope on stdout; no HTML file.
 - Default `scan`: write HTML; one line on stderr `Wrote <path> (N cards)`, where `<path>` is the output file.
 - Plain `check` writes one human-readable verdict line to stdout. `--json` carries the stable reason codes. Fetch warnings go to stderr.
+- File output may replace a previous Deck. Protect the input manifest and the adjacent root `package-lock.json`, including aliases. Reserve the lockfile path even when it is absent. Check before assessment and again before atomic replacement. See [Workspace outputs](#outputs) for the additional member manifests.
 - No `--both`.
 - `--flavor=ai`: exit `2`; stderr contains `ai` and `v1.1`; no rule Flavor; no HTML.
 
