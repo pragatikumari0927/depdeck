@@ -3,10 +3,12 @@
 Frozen v1 technical contract. Claims are checkable against code. Index of why: [DECISIONS.md](DECISIONS.md). Successor ADRs 0016–0021 and 0027 update the original decisions for v1. Changing a marked claim requires changing the cited ADR first.
 
 The [Workspace Deck](#workspace-deck) adds a CLI-only opt-in to this contract.
+[GitHub enrichment](#github-enrichment-implementation-pending) is accepted
+for future implementation.
 
 ## Non-goals
 
-Current builds do not implement: GitHub enrichment; `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
+Current builds do not implement: [GitHub enrichment](#github-enrichment-implementation-pending); `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
 
 Requires ADR-0002, ADR-0005, ADR-0007, ADR-0011, and DECISIONS.md v2 to change.
 
@@ -51,11 +53,12 @@ Both CLI and MCP call the same pipeline. See ADR-0001.
 Checkable against `pkg/types`. JSON names:
 
 - Dependency: `name`, `version` (always declared range/exact), `resolved_version` (omitempty), `tag`, `weekly_downloads` (omitempty), `rarity` (omitempty), `chaos` (omitempty; Go representation is *float64 so omitempty distinguishes unknown from zero.), `last_publish` (omitempty), `license` (omitempty), `flavor_text` (omitempty), `special_move` (omitempty), `flavor_source` (omitempty), `errors` (omitempty).
-- No `stars` or `issues` fields.
+- No top-level `stars` or `issues` fields. The pending GitHub contract adds
+  an optional `github` object only to opted-in Cards.
 - `tag`: `dependencies` | `devDependencies` | `optionalDependencies`.
 - `rarity`: `Common` | `Rare` | `Epic` | `Legendary` or omitted.
 - `flavor_source`: `rule_full` | `rule_name_only` or omitted.
-- FetchError: `source`, `kind`, `detail`. `source` is always `"npm"` in v1. `kind` uses the Go type `FetchKind` and encodes as one of these JSON strings: `not_found`, `timeout`, `rate_limit`, `network`, or `parse`.
+- FetchError: `source`, `kind`, `detail`. Top-level `errors` entries use `source: "npm"`. The pending GitHub contract adds `source: "github"` only within `github.error`. `kind` uses the Go type `FetchKind` and encodes as one of these JSON strings: `not_found`, `timeout`, `rate_limit`, `network`, or `parse`.
 - Empty Rarity is not Common.
 - Check data contains `pass`, `flagged`, `reason`, `policy`, and the full assessed `dependencies` list.
 - Standalone MCP Card output contains npm facts and errors. It omits project-only `version`, `tag`, and `resolved_version`.
@@ -316,6 +319,159 @@ Stream successful npm metadata JSON and retain only the fields used for version 
 
 Requires ADR-0017, ADR-0004.
 
+## GitHub enrichment (implementation pending)
+
+[ADR-0032](adr/0032-opt-in-github-enrichment.md) defines this additive
+contract. Current builds use the npm-only CLI and MCP surfaces above.
+
+### Activation and scope
+
+- CLI Scan accepts `--github` with or without `--workspaces`. MCP
+  `list_deck`, `get_card`, and `render_deck` accept optional boolean
+  `github`. Only true enables GitHub lookups. Absent or false preserves
+  npm-only output and network behavior. Reject non-boolean values,
+  including null. CLI Check and `check_deck` accept no GitHub option.
+- The feature reports the public star count of the GitHub repository
+  declared by npm. Issue counts, GitHub search, repository contents,
+  private repositories, and authenticated requests are outside scope.
+- Run GitHub enrichment after npm assessment and Flavor. Enrich only
+  Cards with successful npm assessment. Workspace-local references skip
+  both sources. In MCP `list_deck`, apply the existing Tag filter before
+  GitHub work so the opt-in looks up only repositories represented in the
+  returned Cards.
+
+### Repository identity and requests
+
+- Use the repository field from the same published npm version selected
+  for license and publish date. Use the package-level repository only if
+  the version field is absent. A present null, invalid, or unsupported
+  value leaves the Card without a GitHub identity.
+- Accept a repository string or the string `url` from a repository
+  object. Supported forms are `https://github.com/owner/repo`,
+  `git+https://github.com/owner/repo`, and `github:owner/repo`, with one
+  optional terminal slash and one optional `.git` suffix. Ignore the
+  object's `directory` when determining repository identity. Reject
+  values over 512 UTF-8 bytes, whitespace, controls, encoded characters,
+  credentials, explicit ports, query strings, fragments, other hosts,
+  and paths with extra or empty segments.
+- Accept owner names of 1 to 39 ASCII letters, digits, or hyphens, starting
+  and ending with a letter or digit. Accept repository names of 1 to 100
+  ASCII letters, digits, dots, underscores, or hyphens after suffix
+  removal. Reject the reserved segments `.` and `..`. Convert both
+  segments to lowercase to get `owner/repo` for results, deduplication,
+  and cache keys.
+- Send `GET https://api.github.com/repos/{owner}/{repo}` using the validated
+  identity. Never request the npm-declared URL itself. Reject redirects.
+  Send no credentials, project paths, package names, declared versions, or
+  local metadata to GitHub. Use only the validated repository identity,
+  standard request headers, and an optional cached ETag.
+- Limit response bodies to 256 KiB. On 200 require a matching normalized
+  `full_name`, an explicit `private: false`, and a nonnegative integer
+  `stargazers_count` in signed 64-bit range. If `visibility` is present,
+  require `public`. Discard the rest of the response. Treat absent,
+  invalid, or mismatched required fields as `parse`.
+
+### Budgets and failure handling
+
+- Deduplicate by normalized identity across the entire assessment. Sort
+  unique identities in byte order before scheduling. Grouped scans share
+  the same GitHub budget across sections, and duplicates share one result.
+- Check GitHub cache entries before network work. One GitHub network
+  request may be in flight per process. This limit is independent of npm's
+  pool. A cache hit uses neither a network slot nor an attempt.
+- Allow at most 20 network attempts per assessment, including
+  conditional requests, within an eight-second network deadline that
+  includes time waiting for the GitHub slot. Apply the deadline to in-flight
+  requests. An in-flight timeout is a Fetch error. Unattempted cache misses
+  after an exhausted budget or deadline use `skipped: "budget"`.
+- Status 429 is a rate limit. Status 403 is a rate limit when it carries
+  `X-RateLimit-Remaining: 0`, a `Retry-After` header, or a bounded JSON
+  `message` that contains `rate limit` case-insensitively. On a rate
+  limit, return `rate_limit` for that attempt, keep valid cached facts,
+  and mark remaining misses `skipped: "rate_limit"`. Make no further
+  network attempts in that assessment. GitHub supplies a shared quota
+  for unauthenticated clients on the same IP.
+- Map 404 to `not_found`. Map request timeout to `timeout`, oversized or
+  invalid success payloads to `parse`, and transport failures, refused
+  redirects, or other unexpected statuses to `network`. Use fixed
+  diagnostics. Exclude upstream body text, headers, URLs, and transport
+  details from the result. A canceled parent context follows the existing
+  CLI or MCP cancellation path.
+
+### Results and compatibility
+
+- Add optional `github` to assessed Dependencies and standalone Cards.
+  When present, it contains `repository` and exactly one of `stars`,
+  `error`, or `skipped`. A verified zero is present as `"stars": 0`.
+  An attempted lookup failure uses the existing FetchError shape in
+  `github.error` with `source: "github"`. Unattempted misses use the skip
+  reasons above. Omit the object when the opt-in is off or there is no
+  usable identity.
+- Top-level `errors` remains npm-only. GitHub facts, errors, and skip
+  reasons leave npm fields, Rarity, Chaos, Flavor, Check, and the existing
+  npm diagnostics and exit rules intact. GitHub availability does not
+  affect MCP tool error status.
+- Opt-in CLI Scan JSON and MCP `list_deck` and `get_card` use schema
+  `1.3`, even if all Cards lack GitHub data. Preserve the existing tool
+  names, including `list_workspace_decks` for grouped CLI JSON. Without
+  GitHub opt-in the npm-only versions remain `1.1` for ordinary CLI and
+  MCP and `1.2` for Workspace Scan. MCP `render_deck` keeps its schema
+  `1.1` output path, Card count, and byte size envelope.
+- Opt-in HTML adds a GitHub repository row with the escaped identity and
+  the star count or fixed text for unavailable data. Treat it separately
+  from npm Archive Notices and keep the generated HTML offline. Identical
+  assessed inputs produce identical bytes. Preserve the existing
+  single-Roster size regression for npm-only output and the 2 MiB
+  Workspace Deck limit for grouped output. Measure opt-in HTML separately.
+
+Example `github` field for a verified zero-star repository.
+
+```json
+{
+  "github": {
+    "repository": "example/fixture",
+    "stars": 0
+  }
+}
+```
+
+### Cache compatibility
+
+- Store GitHub data under Source `github` and the normalized repository
+  key. Reuse the existing 24-hour 200 and one-hour 404 rules. Send
+  `If-None-Match` for a validated stale success entry with an ETag and
+  refresh the TTL on 304 only when a matching cached success body exists.
+  Keep success bodies to a bounded projection of repository identity
+  and star count, at most 1 KiB decoded and 4 KiB per encoded cache entry.
+  Cache only validated successes and 404 outcomes. Treat malformed
+  entries and cache read errors as misses. A cache write error leaves
+  the completed lookup result intact. CLI `--no-cache` applies to both
+  Sources.
+- Slim npm metadata may retain normalized repository identities and
+  enough presence information to preserve the version-level fallback
+  rule. Limit the added projection to 256 KiB per packument within the
+  existing 32 MiB retained npm document cap. If the projection exceeds
+  either bound, omit it and keep the npm facts usable. Mark entries that
+  evaluated repository metadata so a known absence is distinct from a
+  legacy entry. Omit the marker too if it would exceed the retained cap.
+- Treat a fresh legacy npm cache entry as usable for npm assessment.
+  GitHub data is absent until the next full refresh or a CLI
+  `--no-cache` run. For expired entries that predate the repository
+  projection, an opt-in npm lookup requests a full response without
+  the stale ETag. It uses the existing npm request budget and status
+  handling. Normal npm-only reads and revalidation remain unchanged.
+
+### Verification before shipping
+
+Use injectable transports, synthetic npm and GitHub fixtures, and temporary
+caches. Cover selected-version precedence and fallback, malformed identity
+and response data, redirects, known zero, positive and negative cache
+entries, 304 and legacy-cache refresh, rate limits, deadlines, cancellation,
+and workspace deduplication. Exercise all opted-in CLI and MCP paths and
+compare default JSON, HTML, Check verdicts, and npm Flavors to baseline.
+Assert zero live npm or GitHub requests during tests. Verify escaped,
+byte-deterministic HTML with the offline Chromium fixtures.
+
 ## Stats
 
 Weekly downloads → Rarity: `>=10000` Legendary, `>=5000` Epic, `>=1000` Rare, else Common (successful fetch only). A valid zero is present as `weekly_downloads: 0`. An unknown count is omitted. Failure to fetch or parse downloads degrades the Card; unknown values are not zero.
@@ -348,7 +504,7 @@ Requires ADR-0004.
 
 ## Test seam
 
-One seam: `pipeline.Run` and `pipeline.Check` return `[]Dependency` / `CheckData`. Tests inject fixture HTTP and a temp cache. Assert observable JSON, Check pass/flagged/policy, HTML bytes/escaping/path, CLI exit codes, MCP `isError` vs `errors`. Tests never dial `registry.npmjs.org` or `api.npmjs.org`.
+One seam: `pipeline.Run` and `pipeline.Check` return `[]Dependency` / `CheckData`. Tests inject fixture HTTP and a temp cache. Assert observable JSON, Check pass/flagged/policy, HTML bytes/escaping/path, CLI exit codes, MCP `isError` vs `errors`. Tests use local fixtures for npm and the pending GitHub Source. Never dial `registry.npmjs.org`, `api.npmjs.org`, or `api.github.com` from tests.
 
 Parser negative: `testdata/workspace/` root vs nested `package.json` — only root Roster names.
 
