@@ -1,7 +1,6 @@
 package pipeline_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -61,47 +60,46 @@ func BenchmarkPipelineColdWarmScan47(b *testing.B) {
 		return pipeline.Options{Cache: store, Registry: client, Now: func() time.Time { return fixedNow }}
 	}
 
-	checkRequests := func(b *testing.B, want int64) {
+	scan := func(b *testing.B, opt pipeline.Options, want int64) {
 		b.Helper()
-		b.StopTimer()
-		got := requests.Load()
-		b.ReportMetric(float64(got)/float64(b.N), "requests/op")
-		if got != want {
+		before := requests.Load()
+		deps, err := pipeline.Run(b.Context(), project, opt)
+		if err != nil || len(deps) != 47 {
+			b.Fatalf("scan returned %d Cards, error %v", len(deps), err)
+		}
+		for _, d := range deps {
+			if len(d.Errors) != 0 || d.WeeklyDownloads == nil || *d.WeeklyDownloads != 1250 || d.License != "MIT" {
+				b.Fatalf("incomplete assessment: %+v", d)
+			}
+		}
+		if got := requests.Load() - before; got != want {
 			b.Fatalf("got %d fixture requests, want %d", got, want)
 		}
 	}
 
 	b.Run("cold", func(b *testing.B) {
-		requests.Store(0)
 		options := make([]pipeline.Options, b.N)
 		for i := range options {
 			options[i] = makeOptions(b.TempDir())
 		}
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			deps, err := pipeline.Run(context.Background(), project, options[i])
-			if err != nil || len(deps) != 47 {
-				b.Fatalf("cold scan returned %d Cards, error %v", len(deps), err)
-			}
-		}
-		checkRequests(b, 2*int64(b.N)*47)
-	})
-
-	b.Run("warm", func(b *testing.B) {
-		options := makeOptions(b.TempDir())
-		if deps, err := pipeline.Run(context.Background(), project, options); err != nil || len(deps) != 47 {
-			b.Fatalf("warmup scan returned %d Cards, error %v", len(deps), err)
-		}
 		requests.Store(0)
 		b.ReportAllocs()
 		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			deps, err := pipeline.Run(context.Background(), project, options)
-			if err != nil || len(deps) != 47 {
-				b.Fatalf("warm scan returned %d Cards, error %v", len(deps), err)
-			}
+		for i := range b.N {
+			scan(b, options[i], 94)
 		}
-		checkRequests(b, 0)
+		b.ReportMetric(float64(requests.Load())/float64(b.N), "requests/op")
+	})
+
+	b.Run("warm", func(b *testing.B) {
+		opt := makeOptions(b.TempDir())
+		scan(b, opt, 94)
+		requests.Store(0)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			scan(b, opt, 0)
+		}
+		b.ReportMetric(float64(requests.Load())/float64(b.N), "requests/op")
 	})
 }

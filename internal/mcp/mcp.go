@@ -120,15 +120,23 @@ func New(opt pipeline.Options) *mcp.Server {
 			}
 			requestOpt := opt
 			requestOpt.Flavor = args.Flavor
-			deps, err := pipeline.Run(ctx, args.Path, requestOpt)
+			project, err := pipeline.ReadRoot(args.Path)
 			if err != nil {
 				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
 			}
-			manifest, err := pipeline.ManifestPath(args.Path)
+			root, err := os.OpenRoot(filepath.Dir(project.Manifest.Path))
 			if err != nil {
 				return nil, errors.New("could not access the project directory")
 			}
-			result, err := writeDeckFile(filepath.Dir(manifest), output, deps)
+			defer func() { _ = root.Close() }()
+			if err := checkDeckOutput(root, output); err != nil {
+				return nil, err
+			}
+			deps, err := pipeline.AssessRoot(ctx, project, requestOpt)
+			if err != nil {
+				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
+			}
+			result, err := writeDeckFile(ctx, root, output, deps)
 			if err != nil {
 				return nil, err
 			}

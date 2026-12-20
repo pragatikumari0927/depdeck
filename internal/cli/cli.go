@@ -159,35 +159,26 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		return runWorkspaceScan(ctx, path, *output, *jsonMode, opt, stdout, stderr)
 	}
 
+	project, err := pipeline.ReadRoot(path)
+	if err != nil {
+		reportAssessmentError(stderr, err)
+		return 2
+	}
 	target := *output
 	var fileTarget string
 	var validate func() error
 	if !*jsonMode && target != "-" {
-		manifest, err := pipeline.ManifestPath(path)
-		if err != nil {
-			reportAssessmentError(stderr, err)
-			return 2
-		}
-		manifestInfo, err := os.Stat(manifest)
-		if err != nil {
-			reportManifestError(stderr, manifest, err)
-			return 2
-		}
-		path = manifest
 		if target == "" {
-			target = filepath.Join(filepath.Dir(manifest), "deck.html")
+			target = filepath.Join(filepath.Dir(project.Manifest.Path), "deck.html")
 		}
-		lock := filepath.Join(filepath.Dir(manifest), "package-lock.json")
-		// The optional lockfile may be absent. Protect its path either way.
-		lockInfo, _ := os.Stat(lock)
-		inputs := []parser.WorkspaceInput{{Path: manifest, Info: manifestInfo}, {Path: lock, Info: lockInfo}}
-		fileTarget, validate, err = prepareOutput(target, inputs, "the input manifest or lockfile")
+		inputs := []parser.WorkspaceInput{project.Manifest, project.Lockfile}
+		fileTarget, validate, err = prepareOutput(ctx, target, inputs, false)
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 	}
-	deps, err := pipeline.Run(ctx, path, opt)
+	deps, err := pipeline.AssessRoot(ctx, project, opt)
 	if err != nil {
 		reportAssessmentError(stderr, err)
 		return 2
@@ -335,25 +326,56 @@ func warnings(deps []types.Dependency, stderr io.Writer) {
 	}
 }
 
+// Windows may defer the file ID lookup from os.Stat until os.SameFile.
+// Capture it from a handle while the path still names the original file.
+func snapshotFile(path string) (os.FileInfo, error) {
+	info, err := os.Stat(path)
+	if err != nil || runtime.GOOS != "windows" || (!info.IsDir() && !info.Mode().IsRegular()) {
+		return info, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return f.Stat()
+}
+
 // prepareOutput protects the selected inputs before assessment and immediately
 // before replacement. Both checks and the write use the same resolved directory.
-func prepareOutput(target string, inputs []parser.WorkspaceInput, label string) (string, func() error, error) {
-	path, err := outputPath(target)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := checkScanOutput(path, inputs, label); err != nil {
-		return "", nil, err
-	}
+func prepareOutput(ctx context.Context, target string, inputs []parser.WorkspaceInput, workspace bool) (string, func() error, error) {
+	var path string
+	var parent os.FileInfo
 	validate := func() error {
 		current, err := outputPath(target)
 		if err != nil {
 			return err
 		}
-		if current != path {
+		dir, err := snapshotFile(filepath.Dir(current))
+		if err != nil {
+			return fmt.Errorf("inspect output directory %q: %w", filepath.Dir(current), err)
+		}
+		if path != "" && (current != path || !os.SameFile(parent, dir)) {
 			return fmt.Errorf("output directory changed for %q", target)
 		}
-		return checkScanOutput(path, inputs, label)
+		path, parent = current, dir
+		input, err := protectedInput(path, parent, inputs)
+		if err != nil {
+			return err
+		}
+		if input == "" {
+			return ctx.Err()
+		}
+		if workspace {
+			return fmt.Errorf("output %q would overwrite workspace input %q", path, input)
+		}
+		if input == inputs[0].Path {
+			return fmt.Errorf("output %q would overwrite the input manifest", target)
+		}
+		return fmt.Errorf("output %q would overwrite the input lockfile", target)
+	}
+	if err := validate(); err != nil {
+		return "", nil, err
 	}
 	return path, validate, nil
 }

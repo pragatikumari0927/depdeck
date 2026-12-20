@@ -13,13 +13,15 @@ func main() {
 	deps := []types.Dependency{
 		{
 			Name: "runtime-legendary", Version: "^3.0.0", Tag: types.TagDependencies,
-			WeeklyDownloads: intPtr(18000), Rarity: types.RarityLegendary,
+			UnpackedSizeBytes: new(int64(245760)),
+			WeeklyDownloads:   intPtr(18000), Rarity: types.RarityLegendary,
 			Chaos: floatPtr(0.0), LastPublish: "2026-10-01T00:00:00Z", License: "MIT",
 			FlavorText: "A sample runtime Card with verified fixture facts.", SpecialMove: "Fixture Star",
 		},
 		{
 			Name: "vite", Version: "~7.0.0", Tag: types.TagDependencies,
-			WeeklyDownloads: intPtr(42), Rarity: types.RarityCommon,
+			UnpackedSizeBytes: new(int64(0)),
+			WeeklyDownloads:   intPtr(42), Rarity: types.RarityCommon,
 			Chaos: floatPtr(0.6), LastPublish: "2025-09-12T00:00:00Z", License: "ISC",
 			FlavorText: "A sample Card from the Runtime group.", SpecialMove: "Small Step",
 		},

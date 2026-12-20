@@ -52,7 +52,7 @@ Both CLI and MCP call the same pipeline. See ADR-0001.
 
 Checkable against `pkg/types`. JSON names:
 
-- Dependency: `name`, `version` (always declared range/exact), `resolved_version` (omitempty), `tag`, `weekly_downloads` (omitempty), `rarity` (omitempty), `chaos` (omitempty; Go representation is *float64 so omitempty distinguishes unknown from zero.), `last_publish` (omitempty), `license` (omitempty), `flavor_text` (omitempty), `special_move` (omitempty), `flavor_source` (omitempty), `errors` (omitempty).
+- Dependency: `name`, `version` (always declared range/exact), `resolved_version` (omitempty), `tag`, `weekly_downloads` (omitempty), `unpacked_size_bytes` (omitempty), `rarity` (omitempty), `chaos` (omitempty; Go representation is *float64 so omitempty distinguishes unknown from zero.), `last_publish` (omitempty), `license` (omitempty), `flavor_text` (omitempty), `special_move` (omitempty), `flavor_source` (omitempty), `errors` (omitempty).
 - No top-level `stars` or `issues` fields. The pending GitHub contract adds
   an optional `github` object only to opted-in Cards.
 - `tag`: `dependencies` | `devDependencies` | `optionalDependencies`.
@@ -102,7 +102,7 @@ Flags for `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache
 - `--json`: envelope on stdout; no HTML file.
 - Default `scan`: write HTML; one line on stderr `Wrote <path> (N cards)`, where `<path>` is the output file.
 - Plain `check` writes one human-readable verdict line to stdout. `--json` carries the stable reason codes. Fetch warnings go to stderr.
-- File output must protect the input manifest and the adjacent root `package-lock.json`, including aliases. Check before assessment and again before replacing the output. Reserve the lockfile path even when the file is absent.
+- File output may replace a previous Deck. Protect the input manifest and the adjacent root `package-lock.json`, including aliases. Reserve the lockfile path even when it is absent. Check before assessment and again before atomic replacement. See [Workspace outputs](#outputs) for the additional member manifests.
 - No `--both`.
 - `--flavor=ai`: exit `2`; stderr contains `ai` and `v1.1`; no rule Flavor; no HTML.
 
@@ -314,11 +314,11 @@ Exercise Linux, macOS, and Windows filesystems.
 
 ## Registry
 
-For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version` and any lockfile pin in `resolved_version`. The registry lookup neither uses nor sets `resolved_version`. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
+For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Only complete published version keys are eligible. If stable versions have equal precedence because only build metadata differs, use the lexicographically first key for the fallback. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version` and any lockfile pin in `resolved_version`. The registry lookup neither uses nor sets `resolved_version`. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
 
-Require one complete npm metadata JSON document. Reject extra values or non-whitespace after the document. A timeout or transport failure while reading the body keeps its `timeout` or `network` kind and a fixed diagnostic.
+Require one complete npm metadata JSON document with a versions object. Discard a cached document without this object before conditional refresh. Reject extra values or non-whitespace after the document. A timeout or transport failure while reading the body keeps its `timeout` or `network` kind and a fixed diagnostic.
 
-Stream successful npm metadata JSON and retain only the fields used for version selection, license, and last_publish. Bound the bytes read from a metadata response to 128 MiB and the retained metadata document to 32 MiB. Bound downloads response bodies to 256 KiB. Classify non-200 responses by status without reading their bodies. A 304 refreshes a valid stale metadata entry. Reject cross-origin and scheme-changing redirects, and allow at most ten same-origin redirects.
+Stream successful npm metadata JSON and retain only the fields used for version selection, license, last_publish, and unpacked size. Bound the bytes read from a metadata response to 128 MiB and the retained metadata document to 32 MiB. Bound downloads response bodies to 256 KiB. Classify non-200 responses by status without reading their bodies. A 304 refreshes a valid stale metadata entry. Reject cross-origin and scheme-changing redirects, and allow at most ten same-origin redirects.
 
 Requires ADR-0017, ADR-0004.
 
@@ -476,6 +476,24 @@ Assert zero live npm or GitHub requests during tests. Verify escaped,
 byte-deterministic HTML with the offline Chromium fixtures.
 
 ## Stats
+
+**Package size (unpacked)** ([ADR-0028](adr/0028-npm-unpacked-package-size.md))
+measures the published package files in bytes before filesystem overhead.
+It excludes dependencies and does not measure an installation.
+
+- Read `versions[selected].dist.unpackedSize` for the same npm version as
+  the license. Do not use the lockfile pin or request a tarball.
+- Accept JSON integer literals from 0 through 9,007,199,254,740,991 inclusive.
+  Omit missing or invalid sizes without degrading the Card. A degraded
+  Card omits size even if only the downloads request failed.
+- Retain sizes per version within the existing 32 MiB metadata limit.
+  If needed, discard all optional sizes before enforcing the limit.
+  Old cache entries without sizes remain valid, including after a 304.
+- Emit optional `unpacked_size_bytes` on assessed Dependencies and standalone
+  Cards in CLI and MCP results. Preserve known zero. Keep schema versions,
+  `render_deck` output metadata, Rarity, Chaos, Flavor and Check unchanged.
+- In HTML, show `0 B` for zero and `Unavailable` for missing size. Use B,
+  KiB, MiB, GiB, TiB or PiB with at most one decimal place.
 
 Weekly downloads → Rarity: `>=10000` Legendary, `>=5000` Epic, `>=1000` Rare, else Common (successful fetch only). A valid zero is present as `weekly_downloads: 0`. An unknown count is omitted. Failure to fetch or parse downloads degrades the Card; unknown values are not zero.
 

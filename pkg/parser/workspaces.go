@@ -99,12 +99,13 @@ func ParseWorkspace(ctx context.Context, rootDir string) (WorkspaceProject, erro
 	}
 	lockPath := filepath.Join(rootDir, "package-lock.json")
 	lockInput := WorkspaceInput{Path: lockPath}
-	if len(rootRoster.Dependencies) != 0 {
-		if lock, info, err := openWorkspaceFile(root, "package-lock.json"); err == nil {
-			lockInput.Info = info
+	// Protect the original file even if only members have dependencies.
+	if lock, info, err := openWorkspaceFile(root, "package-lock.json"); err == nil {
+		lockInput.Info = info
+		if len(rootRoster.Dependencies) != 0 {
 			applyVersions(rootRoster.Dependencies, lockVersions(lock, rootRoster.Dependencies))
-			_ = lock.Close()
 		}
+		_ = lock.Close()
 	}
 	discovery.project.Inputs = append(discovery.project.Inputs, lockInput)
 	ordered := make([]string, 0, len(discovery.members))

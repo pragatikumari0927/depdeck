@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -263,4 +265,135 @@ func connectTestSessions(t *testing.T, opt pipeline.Options) (*mcp.ClientSession
 		t.Fatal(err)
 	}
 	return clientSession, serverSession
+}
+
+type countingRenderRegistry struct{ calls atomic.Int32 }
+
+func (reg *countingRenderRegistry) Fetch(ctx context.Context, name, version string) (*types.Dependency, error) {
+	reg.calls.Add(1)
+	return renderFixtureRegistry{}.Fetch(ctx, name, version)
+}
+
+func TestRenderDeckRejectsInvalidOutputBeforeFetch(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"dependencies":{"sample":"*"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reg := &countingRenderRegistry{}
+	client, server := connectTestSessions(t, pipeline.Options{Registry: reg})
+	defer func() { _ = client.Close(); _ = server.Wait() }()
+	if err := os.WriteFile(filepath.Join(dir, "taken.html"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"0/../ 0000.html", "0/../ 00.html", "missing/out.html", "taken.html"}
+	for _, path := range paths {
+		result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_deck", Arguments: map[string]any{"path": dir, "out": path}})
+		if n := reg.calls.Swap(0); err != nil || result == nil || !result.IsError || n != 0 {
+			t.Errorf("%q: %d requests, result %+v %v", path, n, result, err)
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+		t.Fatalf("unexpected files %v, %v", entries, err)
+	}
+}
+
+func TestWriteDeckAbortsBeforePublication(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	// Assessment has completed, but the caller cancels before publication.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := writeDeckFile(ctx, root, "cancelled.html", nil); err != ctx.Err() {
+		t.Errorf("cancelled write: %v", err)
+	}
+	if _, err := root.Stat("cancelled.html"); !os.IsNotExist(err) {
+		t.Errorf("cancelled Deck created: %v", err)
+	}
+
+	// Another writer can win after the early check.
+	if err := checkDeckOutput(root, "new.html"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.html"), []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeDeckFile(t.Context(), root, "new.html", nil); err == nil {
+		t.Fatal("racing output overwritten")
+	}
+	if b, err := root.ReadFile("new.html"); err != nil || string(b) != "other" {
+		t.Fatalf("existing data changed: %v", err)
+	}
+}
+
+// Deliver cancellation at the first context check after the output appears.
+type cancelAfterCreate struct {
+	context.Context
+	onCheck func()
+}
+
+func (c cancelAfterCreate) Err() error {
+	c.onCheck()
+	return c.Context.Err()
+}
+
+func TestCancelledDeckCleansUpOnlyItsOwnFile(t *testing.T) {
+	for _, replacement := range []string{"none", "file", "symlink"} {
+		t.Run(replacement, func(t *testing.T) {
+			dir := t.TempDir()
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			path := filepath.Join(dir, "deck.html")
+			saved := filepath.Join(dir, "saved.html")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			interrupted := cancelAfterCreate{ctx, func() {
+				if ctx.Err() != nil {
+					return
+				}
+				if _, err := os.Stat(path); os.IsNotExist(err) {
+					return
+				}
+				if replacement != "none" {
+					if err := os.Rename(path, saved); err != nil {
+						if runtime.GOOS == "windows" {
+							t.Skipf("cannot rename an open file: %v", err)
+						}
+						t.Fatal(err)
+					}
+					if replacement == "file" {
+						if err := os.WriteFile(path, []byte("second writer"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					} else if err := os.Symlink("saved.html", path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				cancel()
+			}}
+			if _, err := writeDeckFile(interrupted, root, "deck.html", nil); err != context.Canceled {
+				t.Fatalf("got %v, want cancellation", err)
+			}
+			switch replacement {
+			case "none":
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Errorf("incomplete output remains: %v", err)
+				}
+			case "file":
+				if data, err := os.ReadFile(path); err != nil || string(data) != "second writer" {
+					t.Errorf("replacement lost: %q, %v", data, err)
+				}
+			case "symlink":
+				if target, err := os.Readlink(path); err != nil || target != "saved.html" {
+					t.Errorf("replacement link lost: %q, %v", target, err)
+				}
+			}
+		})
+	}
 }

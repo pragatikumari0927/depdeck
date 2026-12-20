@@ -75,9 +75,9 @@ the HTML messages and the original JSON error kinds and publish date.
 ## Pixel Archive browser regression
 
 The `browser` job in the test workflow runs an offline Chromium regression on
-pushes and pull requests. It is a separate status check and is not currently
-configured as a required branch-protection check. The job uses Node 24.22.3,
-the Playwright version pinned in [CI](../.github/workflows/test.yml) to install Chromium, and the Go 1.26.11
+pushes to main, tag pushes, pull requests and manual dispatch. The required `quality-gate` depends on it.
+The job uses Node 24.22.3, the Playwright version pinned in
+[CI](../.github/workflows/test.yml) to install Chromium, and the Go 1.26.11
 minimum toolchain. It adds one Ubuntu runner and downloads Chromium plus its
 system libraries; the exact duration depends on GitHub-hosted runner cache and
 package download time.
@@ -169,7 +169,7 @@ go test ./internal/mcp -run '^$' -fuzz FuzzCleanDeckOutput -fuzztime 30s
 The 47-package shared-pipeline benchmark uses a loopback npm fixture. Each
 cold scan starts with a fresh cache and must make 94 requests, one for metadata
 and one for downloads per package. Each timed warm scan must make zero requests.
-Check `requests/op` as well as the exit code. The benchmark reports Go allocations
+Each iteration also checks for fetch errors and verifies the expected license and download count. Check `requests/op` as well as the exit code. The benchmark reports Go allocations
 (`B/op`). It excludes process RSS, HTML rendering and process startup.
 
 ```sh

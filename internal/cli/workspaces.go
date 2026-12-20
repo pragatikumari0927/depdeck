@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/internal/pipeline"
@@ -38,7 +40,7 @@ func runWorkspaceScan(ctx context.Context, path, target string, jsonMode bool, o
 	var fileTarget string
 	var validate func() error
 	if !jsonMode && target != "-" {
-		fileTarget, validate, err = prepareOutput(target, project.Inputs, "workspace input")
+		fileTarget, validate, err = prepareOutput(ctx, target, project.Inputs, true)
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
@@ -122,6 +124,15 @@ func outputPath(target string) (string, error) {
 		return "", fmt.Errorf("output %q must name a file", target)
 	}
 	dir, err := filepath.EvalSymlinks(parentOrCurrent(parent))
+	// Windows reports ENOTDIR for junctions inside a path. Without a parent
+	// segment, cleaning cannot change its meaning. Still verify the directory
+	// identity and every input alias before using the destination.
+	if runtime.GOOS == "windows" && err == syscall.ENOTDIR {
+		rest := strings.TrimPrefix(parent, filepath.VolumeName(parent))
+		if !strings.Contains("/"+filepath.ToSlash(rest), "/../") {
+			return filepath.Abs(target)
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("inspect output directory %q: %w", parent, err)
 	}
@@ -135,25 +146,21 @@ func parentOrCurrent(parent string) string {
 	return parent
 }
 
-func checkScanOutput(targetPath string, inputs []parser.WorkspaceInput, label string) error {
+func protectedInput(targetPath string, targetParent os.FileInfo, inputs []parser.WorkspaceInput) (string, error) {
 	targetInfo, err := os.Stat(targetPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("inspect output %q: %w", targetPath, err)
-	}
-	targetParent, err := os.Stat(filepath.Dir(targetPath))
-	if err != nil {
-		return fmt.Errorf("inspect output directory %q: %w", filepath.Dir(targetPath), err)
+		return "", fmt.Errorf("inspect output %q: %w", targetPath, err)
 	}
 	for _, input := range inputs {
 		inputPath, err := filepath.Abs(input.Path)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if inputPath == targetPath || matchesInput(targetPath, targetInfo, targetParent, inputPath, input.Info) {
-			return fmt.Errorf("output %q would overwrite %s %q", targetPath, label, input.Path)
+			return input.Path, nil
 		}
 	}
-	return nil
+	return "", nil
 }
 
 func matchesInput(targetPath string, targetInfo, targetParent os.FileInfo, inputPath string, original os.FileInfo) bool {

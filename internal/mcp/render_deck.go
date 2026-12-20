@@ -2,6 +2,7 @@ package mcpface
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -17,25 +18,29 @@ type renderDeckData struct {
 	Bytes  int    `json:"bytes"`
 }
 
-// writeDeckFile writes a new Deck under the project root. It uses Root to keep
-// relative paths inside the project even when an output directory is a symlink.
-func writeDeckFile(projectRoot, output string, deps []types.Dependency) (renderDeckData, error) {
-	output, err := cleanDeckOutput(output)
-	if err != nil {
-		return renderDeckData{}, err
+// Check before assessment. Exclusive creation below remains authoritative
+// if the destination changes while requests are in flight.
+func checkDeckOutput(root *os.Root, output string) error {
+	if dir, err := root.Stat(filepath.Dir(output)); err != nil || !dir.IsDir() {
+		return errors.New("could not write the Deck; use an existing directory inside the project")
 	}
+	if _, err := root.Lstat(output); err == nil {
+		return errors.New("the output file already exists; choose another out path")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not write the Deck; use an existing directory inside the project")
+	}
+	return nil
+}
 
+func writeDeckFile(ctx context.Context, root *os.Root, output string, deps []types.Dependency) (renderDeckData, error) {
 	var html bytes.Buffer
 	if err := render.Render(deps, &html); err != nil {
 		return renderDeckData{}, errors.New("could not render the Deck")
 	}
 
-	root, err := os.OpenRoot(projectRoot)
-	if err != nil {
-		return renderDeckData{}, errors.New("could not access the project directory")
+	if err := ctx.Err(); err != nil {
+		return renderDeckData{}, err
 	}
-	defer func() { _ = root.Close() }()
-
 	file, err := root.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return renderDeckData{}, errors.New("the output file already exists; choose another out path")
@@ -43,10 +48,16 @@ func writeDeckFile(projectRoot, output string, deps []types.Dependency) (renderD
 	if err != nil {
 		return renderDeckData{}, errors.New("could not write the Deck; use an existing directory inside the project")
 	}
-	created := true
+	// Cleanup is safe only while the name still identifies our file.
+	// Lstat must not follow a replacement link back to the original Deck.
+	created, statErr := file.Stat()
+	complete := false
 	defer func() {
-		if created {
-			_ = file.Close()
+		if complete {
+			return
+		}
+		_ = file.Close()
+		if current, err := root.Lstat(output); statErr == nil && err == nil && os.SameFile(created, current) {
 			_ = root.Remove(output)
 		}
 	}()
@@ -58,10 +69,13 @@ func writeDeckFile(projectRoot, output string, deps []types.Dependency) (renderD
 	if err := file.Sync(); err != nil {
 		return renderDeckData{}, errors.New("could not save the Deck")
 	}
+	if err := ctx.Err(); err != nil {
+		return renderDeckData{}, err
+	}
 	if err := file.Close(); err != nil {
 		return renderDeckData{}, errors.New("could not close the Deck file")
 	}
-	created = false
+	complete = true
 
 	return renderDeckData{
 		Output: filepath.ToSlash(output),

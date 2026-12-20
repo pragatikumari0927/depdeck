@@ -96,6 +96,19 @@ type wireEnvelope struct {
 	Data          json.RawMessage `json:"data"`
 }
 
+func assertFixtureSizes(t *testing.T, deps []types.Dependency) {
+	t.Helper()
+	for _, d := range deps {
+		if d.Name == "fresh" {
+			if d.UnpackedSizeBytes == nil || *d.UnpackedSizeBytes != 245760 {
+				t.Errorf("expected 245760 unpacked bytes for fresh, got %+v", d)
+			}
+		} else if d.UnpackedSizeBytes != nil {
+			t.Errorf("unexpected size for %s: %d", d.Name, *d.UnpackedSizeBytes)
+		}
+	}
+}
+
 func TestReleaseBinaryOffline(t *testing.T) {
 	root := t.TempDir()
 	binary := filepath.Join(root, "depdeck.exe")
@@ -255,11 +268,13 @@ func TestReleaseBinaryOffline(t *testing.T) {
 			*deck.Dependencies[0].WeeklyDownloads != 0 || len(deck.Dependencies[1].Errors) != 1 {
 			t.Fatalf("scan data = %+v", deck)
 		}
+		assertFixtureSizes(t, deck.Dependencies)
 		check, _ := cliResult(t, command, 0, "check", "--json", filepath.Join(project, "package.json"))
 		assessment := decodeData[types.CheckData](t, []byte(check), "check", "1.0.0-test")
 		if !assessment.Pass || assessment.Reason != "partial_fetch_errors" || len(assessment.Dependencies) != 2 {
 			t.Fatalf("check data = %+v", assessment)
 		}
+		assertFixtureSizes(t, assessment.Dependencies)
 		target := filepath.Join(project, "deck.html")
 		if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("JSON scan created HTML: %v", err)
@@ -267,7 +282,8 @@ func TestReleaseBinaryOffline(t *testing.T) {
 		scanOutput, stderr := cliResult(t, command, 0, "scan")
 		html, err := os.ReadFile(target)
 		wantScanStderr := "Warning: npm data unavailable for \"missing\".\nWrote deck.html (2 cards)\n"
-		if err != nil || !strings.Contains(string(html), "fresh") || scanOutput != "" || stderr != wantScanStderr {
+		if err != nil || !strings.Contains(string(html), "<dt>Package size (unpacked)</dt><dd>240 KiB</dd>") ||
+			!strings.Contains(string(html), "fresh") || scanOutput != "" || stderr != wantScanStderr {
 			t.Fatalf("default Deck: %v, stdout = %q, stderr = %q", err, scanOutput, stderr)
 		}
 	})
@@ -310,6 +326,7 @@ func TestReleaseBinaryOffline(t *testing.T) {
 			deck.Dependencies[0].FlavorText != "" || deck.Dependencies[0].SpecialMove != "" {
 			t.Fatalf("filtered Deck = %+v", deck)
 		}
+		assertFixtureSizes(t, deck.Dependencies)
 		data = callData(ctx, t, session, "get_card", map[string]any{"name": "fresh"})
 		card := decodeData[map[string]json.RawMessage](t, data, "get_card", "1.0.0-test")
 		for _, field := range []string{"version", "resolved_version", "tag"} {
@@ -318,7 +335,7 @@ func TestReleaseBinaryOffline(t *testing.T) {
 			}
 		}
 		if string(card["name"]) != `"fresh"` || string(card["flavor_source"]) != `"rule_full"` ||
-			string(card["weekly_downloads"]) != "0" || string(card["license"]) != `"MIT"` {
+			string(card["unpacked_size_bytes"]) != "245760" || string(card["weekly_downloads"]) != "0" || string(card["license"]) != `"MIT"` {
 			t.Fatalf("standalone Card = %s", data)
 		}
 		data = callData(ctx, t, session, "get_card", map[string]any{"name": "missing"})
@@ -331,6 +348,7 @@ func TestReleaseBinaryOffline(t *testing.T) {
 		if !check.Pass || check.Reason != "partial_fetch_errors" || len(check.Dependencies) != 2 {
 			t.Fatalf("MCP Check = %+v", check)
 		}
+		assertFixtureSizes(t, check.Dependencies)
 		rendered := callData(ctx, t, session, "render_deck", map[string]any{"path": project, "out": "mcp-deck.html", "flavor": "none"})
 		renderInfo := decodeData[struct {
 			Output string `json:"output"`
@@ -342,8 +360,13 @@ func TestReleaseBinaryOffline(t *testing.T) {
 		}
 		html, err := os.ReadFile(filepath.Join(project, renderInfo.Output))
 		if err != nil || len(html) != renderInfo.Bytes || !strings.Contains(string(html), "Rarity Atlas") ||
+			!strings.Contains(string(html), "<dt>Package size (unpacked)</dt><dd>240 KiB</dd>") ||
 			!strings.Contains(string(html), "fresh") || !strings.Contains(string(html), "Archive Notice") {
 			t.Fatalf("MCP rendered Deck: error=%v size=%d info=%+v", err, len(html), renderInfo)
+		}
+		cliHTML, _ := cliResult(t, command, 0, "scan", "--flavor", "none", "--out", "-")
+		if string(html) != cliHTML {
+			t.Error("CLI and MCP rendered different Decks")
 		}
 		t.Run("empty_check", func(t *testing.T) {
 			data := callData(ctx, t, session, "check_deck", map[string]any{"path": emptyProject})
@@ -356,7 +379,7 @@ func TestReleaseBinaryOffline(t *testing.T) {
 }
 
 func packument(name, license string, published time.Time) string {
-	return fmt.Sprintf(`{"name":%q,"dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"license":%q}},"time":{"1.0.0":%q}}`,
+	return fmt.Sprintf(`{"name":%q,"dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"license":%q,"dist":{"unpackedSize":245760}}},"time":{"1.0.0":%q}}`,
 		name, license, published.UTC().Format(time.RFC3339))
 }
 
@@ -477,11 +500,18 @@ func TestFixtureProcess(t *testing.T) {
 }
 
 func TestFixtureHTTPProcesses(t *testing.T) {
+	publishedAt := time.Now().UTC().Format(time.RFC3339)
 	var requests atomic.Int32
 	started, cancelled := make(chan struct{}, 1), make(chan struct{}, 1)
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		switch r.URL.Path {
+		case "/choice":
+			_, _ = fmt.Fprintf(w, `{"name":"choice","dist-tags":{"latest":"1.2.3-rc.2"},
+				"versions":{"1.2.2":{"license":"MIT","dist":{"unpackedSize":0}},"1.2.3-rc.2":{"dist":{"unpackedSize":8}}},
+				"time":{"1.2.2":%q}}`, publishedAt)
+		case "/downloads/choice":
+			_, _ = fmt.Fprint(w, `{"downloads":1000}`)
 		case "/fresh":
 			_, _ = fmt.Fprint(w, packument("fresh", "MIT", time.Now()))
 		case "/downloads/fresh":
@@ -537,7 +567,9 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 			t.Fatalf("unexpected assessment: %s", raw)
 		}
 		failed, future, missing := result.Dependencies[0], result.Dependencies[1], result.Dependencies[2]
-		if len(failed.Errors) != 1 || failed.Errors[0].Kind != types.FetchNetwork ||
+		if failed.UnpackedSizeBytes != nil || missing.UnpackedSizeBytes != nil ||
+			future.UnpackedSizeBytes == nil || *future.UnpackedSizeBytes != 245760 ||
+			len(failed.Errors) != 1 || failed.Errors[0].Kind != types.FetchNetwork ||
 			len(missing.Errors) != 1 || missing.Errors[0].Kind != types.FetchNotFound ||
 			future.LastPublish != "2099-03-13T00:00:00Z" || future.Chaos == nil || *future.Chaos != 0 {
 			t.Fatalf("unexpected registry facts: %s", raw)
@@ -564,6 +596,22 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 	})
 
 	ctx, session := connectMCP(t, command)
+	t.Run("wildcard_alternative_excludes_latest_prerelease", func(t *testing.T) {
+		path := manifest(t, "alternatives", `{"dependencies":{"choice":">=1.2.3-rc.1 || *"}}`)
+		// npm simplifies the range to *. Only the stable record has a license.
+		data := callData(ctx, t, session, "check_deck", map[string]any{"path": path})
+		check := decodeData[types.CheckData](t, data, "check_deck", "dev")
+		if !check.Pass || check.Reason != "pass" || len(check.Dependencies) != 1 {
+			t.Errorf("MCP Check did not select the stable release: %s", data)
+		} else if d := check.Dependencies[0]; d.License != "MIT" || d.UnpackedSizeBytes == nil || *d.UnpackedSizeBytes != 0 {
+			t.Errorf("wrong selected facts: %+v", d)
+		}
+		raw, _ := cliResult(t, command, 0, "check", "--json", path)
+		cli := decodeData[types.CheckData](t, []byte(raw), "check", "dev")
+		if !reflect.DeepEqual(cli, check) {
+			t.Errorf("different CLI and MCP Checks: %s / %s", raw, data)
+		}
+	})
 	t.Run("workspace_CLI_opt_in_and_MCP_root_only", func(t *testing.T) {
 		project := manifest(t, "npm workspace", `{"workspaces":["member"],"dependencies":{"fresh":"*"}}`)
 		member := filepath.Join(project, "member")
