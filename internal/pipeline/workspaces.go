@@ -60,5 +60,8 @@ func AssessWorkspace(ctx context.Context, project parser.WorkspaceProject, opt O
 	if err := assessAll(ctx, public, opt); err != nil {
 		return types.WorkspaceDeckData{}, err
 	}
+	if err := opt.enrich(ctx, public); err != nil {
+		return types.WorkspaceDeckData{}, err
+	}
 	return data, nil
 }

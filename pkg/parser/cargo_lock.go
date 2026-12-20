@@ -40,6 +40,13 @@ func MeasureCargo(ctx context.Context, root *os.Root, data *types.CargoInventory
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	// Clear the previous pass before reading any evidence, including on
+	// declarations we may not reach if measurement is cancelled.
+	for i := range data.Declarations {
+		d := &data.Declarations[i]
+		d.PinStatus, d.LockedVersion = "unavailable", ""
+		d.SizeStatus, d.Size = "unavailable", nil
+	}
 	data.WeightsRequested = true
 	data.LockStatus = "unavailable"
 	pins := cargoPins(root, data.Package)
@@ -59,7 +66,6 @@ func MeasureCargo(ctx context.Context, root *os.Root, data *types.CargoInventory
 			return err
 		}
 		decl := &data.Declarations[i]
-		decl.PinStatus, decl.SizeStatus = "unavailable", "unavailable"
 		pin, ok := pins[decl.Package+" "+strings.TrimPrefix(decl.Requirement, "=")]
 		if !ok || decl.SourceKind != "registry" || !publicCrateName.MatchString(decl.Package) ||
 			!exactCrate.MatchString(decl.Requirement) || decl.Requirement != "="+pin.version {

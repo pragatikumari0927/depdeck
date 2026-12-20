@@ -67,12 +67,12 @@ A structured failure to enrich a Dependency from one Source. The Card still exis
 _Avoid_: exception, 404 (when meaning this attached fact)
 
 **Source**:
-Where enrichment comes from. v1 has npm; GitHub is reserved for later. Fetch concurrency is bounded per Source, and only a network call consumes a slot.
+Where enrichment comes from. npm supplies package facts. An explicit GitHub request adds public repository stars after npm assessment. Fetch concurrency is bounded per Source, and only a network call consumes a slot.
 _Avoid_: registry, API (when meaning this named origin)
 
 **Rarity**:
 The Card's popularity tier after a successful npm fetch: `Common`, `Rare`, `Epic`, or `Legendary`, from weekly downloads (`>=10000` / `>=5000` / `>=1000` / else). Omitted when fetch failed — not Common.
-_Avoid_: rank, star rank (v1 does not use GitHub stars)
+_Avoid_: rank, star rank (GitHub stars do not determine Rarity)
 
 **Chaos**:
 A 0.0–1.0 staleness score from last npm publish (within 2 years = 0.0, within 5 years = 0.6, older = 1.0). Omitted on degraded Cards.

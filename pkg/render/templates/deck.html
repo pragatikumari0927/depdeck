@@ -18,7 +18,8 @@
   <div><dt>Assessed version published</dt>{{ with .Published }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
   <div><dt>Chaos</dt>{{ with $dep.Chaos }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
   <div><dt>License</dt>{{ with $dep.License }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
-  <div><dt>Package size (unpacked)</dt><dd{{ if not $dep.UnpackedSizeBytes }} class="unavailable"{{ end }}>{{ .PackageSize }}</dd></div>
+  <div><dt>Package size (unpacked)</dt><dd{{ if not $dep.UnpackedSizeBytes }} class="unavailable"{{ end }}>{{ .PackageSize }}</dd></div>{{ with $dep.GitHub }}
+  <div><dt>GitHub repository</dt><dd>{{ .Repository }} · {{ if .Stars }}{{ .Stars }} stars{{ else }}Stars unavailable{{ end }}</dd></div>{{ end }}
   </dl>
   <section class="journal">
   {{ if .Grouped }}<h5>Field Journal</h5>{{ else }}<h4>Field Journal</h4>{{ end }}

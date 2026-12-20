@@ -133,3 +133,48 @@ func TestUnpackedSizeDoesNotDisplaceRequiredMetadata(t *testing.T) {
 		t.Fatalf("optional size displaced metadata: %s, %v", body, err)
 	}
 }
+
+// A field that differs only by case is an unrelated JSON property. It must
+// neither supply a missing fact nor override zero on a fresh or cached read.
+func TestExactMetricKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, dist, counts, size string
+		missingDownloads         bool
+	}{
+		{"zero", `"unpackedSize":0,"UnpackedSize":99999`, `"downloads":0,"Downloads":12345`, "0", false},
+		{"escaped keys", `"UNPACKEDSIZE":1,"unpacked\u0053ize":0`, `"Downloads":1,"down\u006coads":0`, "0", false},
+		{"missing size", `"UNPACKEDSIZE":0`, `"downloads":0`, "", false},
+		{"null size", `"unpackedSize":null,"unpackedsize":7`, `"downloads":0`, "", false},
+		{"missing downloads", `"unpackedSize":0`, `"Downloads":0`, "", true},
+		{"null downloads", `"unpackedSize":1`, `"downloads":null,"DOWNLOADS":42`, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := `{"name":"pkg","versions":{"1.0.0":{"license":"MIT","dist":{` + tc.dist + `}}}}`
+			var hits atomic.Int32
+			srv := httptest.NewServer(muxOK(t, []byte(metadata), []byte("{"+tc.counts+"}"), "", &hits))
+			defer srv.Close()
+			c := testClient(t, srv, testStore(t))
+			for attempt := range 2 {
+				dep, err := c.Fetch(t.Context(), "pkg", "1.0.0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertUnpackedSize(t, dep, tc.size)
+				if tc.missingDownloads {
+					if dep.WeeklyDownloads != nil || dep.License != "" || len(dep.Errors) != 1 || dep.Errors[0].Kind != types.FetchParse {
+						t.Errorf("attempt %d: expected degraded Card, got %+v", attempt, dep)
+					}
+				} else if dep.WeeklyDownloads == nil || *dep.WeeklyDownloads != 0 || dep.License != "MIT" || len(dep.Errors) != 0 {
+					t.Errorf("attempt %d: expected zero downloads and MIT, got %+v", attempt, dep)
+				}
+			}
+			want := int32(2)
+			if tc.missingDownloads {
+				want++
+			} // Reuse metadata but do not cache an invalid count.
+			if hits.Load() != want {
+				t.Errorf("%d requests, want %d", hits.Load(), want)
+			}
+		})
+	}
+}

@@ -31,6 +31,14 @@ Local paths on mounted storage may still depend on the operating system's
 network filesystem. The reader cannot guarantee an immutable snapshot while
 another process edits a file in place.
 
+[GitHub enrichment](SPEC.md#github-enrichment) is an explicit network
+boundary. Treat npm repository declarations as untrusted. Only a validated
+owner and repository may select the path under `https://api.github.com/repos/`.
+Reject redirects and private or mismatched responses. Keep fixed diagnostics
+and source-specific cache entries. A package's declaration can be stale or
+misleading even when the public repository exists. Stars convey no security
+judgment.
+
 ## Assets and boundaries
 
 - User files and local cache data must remain private and intact.

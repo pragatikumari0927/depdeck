@@ -28,6 +28,12 @@ manifest reads. Do not run Cargo or read paths, Git URLs or credentials.
 
 ## Accepted follow-up · Local measurements and display identity
 
+Cargo stays offline. Omit the GitHub option or set it to false. Reject
+`--github` or `github: true` with Cargo before reading the project,
+initializing caches, sending requests or writing output. A future Cargo
+lookup needs a separate decision on repository identity, privacy, cache
+rules, security and network limits.
+
 Read only adjacent [Cargo.lock](https://doc.rust-lang.org/cargo/guide/cargo-toml-vs-cargo-lock.html)
 v4 with a matching root, unique direct edge, canonical crates.io source,
 valid checksum and matching exact stable =M.m.p requirement. Leave

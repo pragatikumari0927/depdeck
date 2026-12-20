@@ -140,14 +140,16 @@ depdeck scan --ecosystem cargo --cargo-weights --project-label "My project"
 ```
 
 The title is optional. The declared package name stays visible. Package
-weight ranks up to five crates by file contents and shows compressed
-archive size separately. An exact pin, matching Cargo.lock v4 entry and
+weight ranks up to five distinct crate versions by uncompressed file
+contents. Two roles for one crate version count as two measured Cards but
+share one ranking entry. The compressed archive size appears separately.
+An exact pin such as `=1.2.3`, a matching `Cargo.lock` v4 entry and a
 checksum-verified local public archive are required. Missing sizes stay
 unavailable. No downloads, extraction, transitive totals or disk estimates.
 
 For an MCP client, pass `{"path":".","ecosystem":"cargo"}` to `list_deck`
 or `render_deck`. Give an absolute project path if the client starts elsewhere.
-Omit npm filters and Flavor. Add `"cargo_weights":true` to either tool for
+Omit `tag`, `flavor` and `github`. Add `"cargo_weights":true` to either tool for
 local measurements. Only `render_deck` accepts `"project_label":"My project"`.
 The display label also works for npm. Rendering creates a new file and refuses to
 overwrite one. See the [Cargo contract](docs/SPEC.md#cargo-inventory).
@@ -195,6 +197,28 @@ After a successful npm fetch, `check` flags a Dependency if its Chaos exceeds 0.
 | `2` | Invalid input, usage, or a local error |
 | `3` | All dependencies in a nonempty Check had fetch errors |
 
+### Include public GitHub stars (unreleased)
+
+Run `depdeck scan --help` and look for `-github`. Use `--github` to show
+the star count of a public repository listed in npm metadata. This option
+is off by default and absent from v1.1.0. A lookup sends the owner and
+repository name to GitHub without credentials. Leave it off if those
+names are sensitive.
+
+```sh
+depdeck scan --github .
+depdeck scan --github --json .
+depdeck scan --github --workspaces .
+```
+
+A verified zero means the repository has no stars. A missing count means
+depdeck could not verify one. Neither affects npm facts, Rarity, Chaos or
+Check. The saved Deck still works offline.
+
+For an agent, see [GitHub stars over MCP](docs/guides/mcp-setup.md#look-up-github-stars).
+The [GitHub contract](docs/SPEC.md#github-enrichment) covers lookup limits
+and cache behavior.
+
 ### Scan an npm workspace
 
 Source builds with the [Workspace Deck feature](docs/SPEC.md#workspace-deck)
@@ -206,10 +230,11 @@ depdeck scan --workspaces --json .
 ```
 
 The HTML command writes `workspace-deck.html` with one section per manifest.
-Local workspace references get an Unknown Card without an npm lookup. The
-JSON command writes `data.workspaces` with schema `1.2`. Only CLI Scan accepts
-`--workspaces`. Ordinary Scan, Check, and MCP use one manifest and schema
-`1.1`. Published v1.1.0 uses the root-only scanner.
+Local workspace references get an Unknown Card without an npm lookup.
+Workspace JSON uses `data.workspaces` and schema `1.2` by default. Adding
+`--github` changes the schema to `1.3` and keeps the workspace groups.
+Only CLI Scan accepts `--workspaces`. Check, MCP and the published v1.1.0
+scanner read one npm project at a time.
 
 ## Connect your coding agent
 

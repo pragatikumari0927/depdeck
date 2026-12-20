@@ -187,7 +187,7 @@ func cargoDeclaration(name string, value any) (types.CargoDeclaration, error) {
 		}
 	}
 	// Discard source locations immediately. Never dereference or report them.
-	for _, key := range []string{"workspace", "path", "git", "registry"} {
+	for _, key := range []string{"workspace", "path", "git", "registry", "registry-index"} {
 		v, exists := table[key]
 		if !exists {
 			continue
@@ -203,7 +203,8 @@ func cargoDeclaration(name string, value any) (types.CargoDeclaration, error) {
 			return d, errCargo
 		}
 		d.SourceKind = key
-		if key == "registry" {
+		// Packaged manifests may specify the index instead of a registry name.
+		if key == "registry" || key == "registry-index" {
 			d.SourceKind = "alternate_registry"
 		}
 	}

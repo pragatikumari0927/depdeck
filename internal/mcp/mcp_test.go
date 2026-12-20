@@ -40,10 +40,10 @@ func TestSDKToolsAndStandaloneCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDescriptions := map[string]string{
-		"list_deck":   "List direct dependencies in a root package.json by default. Use tag for one npm group and flavor for rule or none. Results include npm Fetch errors. For offline Cargo.toml declarations across all targets, set ecosystem to cargo and omit tag and flavor. Set cargo_weights to true to verify exact direct pins and measure cached public crates without downloading.",
-		"get_card":    "Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error.",
+		"list_deck":   "List direct dependencies in a root package.json by default. Use tag for one npm group and flavor for rule or none. Results include npm Fetch errors. For offline Cargo.toml declarations across all targets, set ecosystem to cargo and omit tag and flavor. Set cargo_weights to true to verify exact direct pins and measure cached public crates without downloading. For npm, set github to true to request public stars for repositories declared by npm.",
+		"get_card":    "Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error. Set github to true to request public stars for repositories declared by npm.",
 		"check_deck":  "Evaluate direct dependencies against the default publish-age and license-declaration policy. Returns the verdict, policy, flagged dependencies, and assessed dependencies with any Fetch errors. Chaos reflects publish age, and Rarity reflects weekly downloads. Use a vulnerability scanner for security findings.",
-		"render_deck": "Create a self-contained Pixel Archive HTML Deck in the project. npm is the default and may contact npm. Use project_label for an optional display title. For offline Cargo.toml declarations, set ecosystem to cargo and omit flavor. Set cargo_weights to true to measure verified local public crates. Use out for a new relative .html file. Defaults to deck.html for npm or cargo-deck.html for Cargo. Never overwrites a file. Returns relative path, Card count and byte size.",
+		"render_deck": "Create a self-contained Pixel Archive HTML Deck in the project. npm is the default and may contact npm. Use project_label for an optional display title. For offline Cargo.toml declarations, set ecosystem to cargo and omit flavor. Set cargo_weights to true to measure verified local public crates. Use out for a new relative .html file. Defaults to deck.html for npm or cargo-deck.html for Cargo. Never overwrites a file. Returns relative path, Card count and byte size. For npm, set github to true to request public stars for repositories declared by npm.",
 	}
 	if len(listed.Tools) != len(wantDescriptions) {
 		t.Fatalf("tools = %+v", listed.Tools)
@@ -51,6 +51,27 @@ func TestSDKToolsAndStandaloneCard(t *testing.T) {
 	for _, tool := range listed.Tools {
 		if want := wantDescriptions[tool.Name]; want == "" || tool.Description != want {
 			t.Errorf("%s description = %q, want %q", tool.Name, tool.Description, want)
+		}
+		raw, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var definition struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(raw, &definition); err != nil {
+			t.Fatal(err)
+		}
+		properties := definition.Properties
+		if arg, ok := properties["github"]; tool.Name == "check_deck" {
+			if ok {
+				t.Fatal("check_deck must stay npm-only")
+			}
+		} else {
+			var field struct{ Type string }
+			if !ok || json.Unmarshal(arg, &field) != nil || field.Type != "boolean" {
+				t.Errorf("%s github schema = %s", tool.Name, arg)
+			}
 		}
 		if tool.Name == "render_deck" {
 			encoded, err := json.Marshal(tool.InputSchema)
@@ -65,11 +86,11 @@ func TestSDKToolsAndStandaloneCard(t *testing.T) {
 			if err := json.Unmarshal(encoded, &schema); err != nil {
 				t.Fatal(err)
 			}
-			if len(schema.Properties) != 6 || len(schema.Required) != 1 || schema.Required[0] != "path" ||
+			if len(schema.Properties) != 7 || len(schema.Required) != 1 || schema.Required[0] != "path" ||
 				schema.AdditionalProperties == nil || *schema.AdditionalProperties {
 				t.Errorf("render_deck schema = %s", encoded)
 			}
-			for _, property := range []string{"path", "out", "flavor", "ecosystem", "cargo_weights", "project_label"} {
+			for _, property := range []string{"path", "out", "flavor", "ecosystem", "cargo_weights", "project_label", "github"} {
 				if _, ok := schema.Properties[property]; !ok {
 					t.Errorf("render_deck schema omits %q: %s", property, encoded)
 				}

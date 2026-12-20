@@ -91,6 +91,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		fs.BoolVar(&weights, "cargo-weights", false, "Measure exact Cargo pins using Cargo.lock and verified local public archives. Never download.")
 		fs.StringVar(&label, "project-label", "", "Set a display title for HTML output only.")
 		fs.StringVar(&ecosystem, "ecosystem", "npm", "Read npm (package.json) or offline cargo declarations (Cargo.toml, default output cargo-deck.html).")
+		fs.BoolVar(&opt.GitHub, "github", false, "Look up public GitHub stars for repositories declared by npm.")
 		jsonHelp += " This mode skips the HTML Deck."
 		output = fs.String("out", "", "Write the Deck to this file. The default is deck.html beside package.json. Use - for standard output.")
 		workspaces = fs.Bool("workspaces", false, "Scan declared npm workspace members and write workspace-deck.html by default.")
@@ -121,6 +122,10 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		})
 		if badLabel {
 			_, _ = fmt.Fprintln(stderr, "Use --project-label only for HTML, with 1 to 256 bytes of visible text.")
+			return 2
+		}
+		if ecosystem == "cargo" && opt.GitHub {
+			_, _ = fmt.Fprintln(stderr, "Omit --github for Cargo. GitHub enrichment requires npm repository metadata.")
 			return 2
 		}
 		if weights && ecosystem != "cargo" {
@@ -238,7 +243,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	}
 	warnings(deps, stderr)
 	if *jsonMode {
-		if err := json.NewEncoder(stdout).Encode(types.Wrap("scan", types.DeckData{Dependencies: deps}, time.Now())); err != nil {
+		if err := json.NewEncoder(stdout).Encode(types.WrapCards("scan", types.DeckData{Dependencies: deps}, time.Now(), opt.GitHub)); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}

@@ -135,6 +135,51 @@ checksum="%x"
 	check(t, manifest, true, false)
 	write(path, archive)
 	check(t, manifest, true, true)
+	t.Run("explicit index", func(t *testing.T) {
+		src := strings.Replace(manifest, "package='dep'", "package='dep',registry-index='https://example.invalid/index'", 1)
+		data, err := parseCargo([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := MeasureCargo(t.Context(), root, &data); err != nil {
+			t.Fatal(err)
+		}
+		d := data.Declarations[0]
+		if d.SourceKind != "alternate_registry" || d.PinStatus != "unavailable" || d.LockedVersion != "" || d.SizeStatus != "unavailable" || d.Size != nil || data.Declarations[1].Size == nil {
+			t.Fatalf("unexpected source or measurement: %+v", data.Declarations)
+		}
+	})
+	t.Run("repeated measurement", func(t *testing.T) {
+		data, err := parseCargo([]byte(manifest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { write(path, archive); write(lockPath, []byte(lock)) })
+		measure := func() {
+			t.Helper()
+			if err := MeasureCargo(t.Context(), root, &data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		measure()
+		if data.Declarations[0].Size == nil {
+			t.Fatal("missing initial measurement")
+		}
+		write(path, []byte("changed"))
+		measure()
+		for _, d := range data.Declarations {
+			if d.Size != nil || d.SizeStatus != "unavailable" || d.LockedVersion != "1.2.3" {
+				t.Errorf("stale size or lost pin: %+v", d)
+			}
+		}
+		write(lockPath, []byte("version=3"))
+		measure()
+		for _, d := range data.Declarations {
+			if d.Size != nil || d.LockedVersion != "" || d.PinStatus != "unavailable" {
+				t.Errorf("stale evidence: %+v", d)
+			}
+		}
+	})
 	for _, req := range []string{"1.2.3", "=1.2.4", "=1.2.3-beta", "=01.2.3"} {
 		check(t, strings.ReplaceAll(manifest, "=1.2.3", req), false, false)
 	}

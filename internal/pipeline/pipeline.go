@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pragatikumari0927/depdeck/internal/github"
 	"github.com/pragatikumari0927/depdeck/pkg/cache"
 	"github.com/pragatikumari0927/depdeck/pkg/flavor"
 	"github.com/pragatikumari0927/depdeck/pkg/parser"
@@ -28,10 +30,13 @@ type Fetcher interface {
 
 // Options supplies the assessment dependencies and Flavor setting.
 type Options struct {
-	Flavor   flavor.Mode
-	Cache    *cache.Store
-	Registry Fetcher
-	Now      func() time.Time
+	GitHub          bool
+	GitHubTransport http.RoundTripper
+	Tag             types.Tag
+	Flavor          flavor.Mode
+	Cache           *cache.Store
+	Registry        Fetcher
+	Now             func() time.Time
 }
 
 func (o Options) ready() (Options, error) {
@@ -49,7 +54,7 @@ func (o Options) ready() (Options, error) {
 
 // WithRegistry initializes the npm client once per MCP server or CLI request.
 func (o Options) WithRegistry() (Options, error) {
-	if o.Registry == nil {
+	if o.Registry == nil || o.GitHub {
 		if o.Cache == nil {
 			var err error
 			o.Cache, err = cache.New("")
@@ -57,7 +62,12 @@ func (o Options) WithRegistry() (Options, error) {
 				return o, err
 			}
 		}
-		o.Registry = registry.New(o.Cache, nil)
+		if o.Registry == nil {
+			o.Registry = registry.New(o.Cache, nil)
+		}
+		if client, ok := o.Registry.(*registry.Client); ok && o.GitHub {
+			o.Registry = client.WithRepositories(o.Cache)
+		}
 	}
 	return o, nil
 }
@@ -133,7 +143,26 @@ func AssessRoot(ctx context.Context, project parser.RootProject, opt Options) ([
 	if err := assessAll(ctx, deps, opt); err != nil {
 		return nil, err
 	}
+	if opt.Tag != "" {
+		selected := deps[:0]
+		for _, dep := range deps {
+			if dep.Tag == opt.Tag {
+				selected = append(selected, dep)
+			}
+		}
+		deps = selected
+	}
+	if err := opt.enrich(ctx, deps); err != nil {
+		return nil, err
+	}
 	return deps, nil
+}
+
+func (o Options) enrich(ctx context.Context, deps []types.Dependency) error {
+	if !o.GitHub {
+		return nil
+	}
+	return github.Enrich(ctx, deps, o.Cache, o.GitHubTransport)
 }
 
 func sortDependencies(deps []types.Dependency) {
@@ -213,6 +242,9 @@ func assessWithDeclared(ctx context.Context, original types.Dependency, declared
 	out := stats.Apply(original, facts.WeeklyDownloads, published, now, facts.License, facts.Errors)
 	if len(facts.Errors) == 0 {
 		out.UnpackedSizeBytes = facts.UnpackedSizeBytes
+		if opt.GitHub {
+			out.Repository = facts.Repository
+		}
 	}
 	if err := flavor.ApplyMode(&out, opt.Flavor); err != nil {
 		return original, err
@@ -222,6 +254,8 @@ func assessWithDeclared(ctx context.Context, original types.Dependency, declared
 
 // Check assesses one Roster and applies the default v1 policy.
 func Check(ctx context.Context, path string, opt Options) (types.CheckData, error) {
+	opt.GitHub = false
+	opt.Tag = ""
 	deps, err := Run(ctx, path, opt)
 	if err != nil {
 		return types.CheckData{}, err
@@ -258,5 +292,13 @@ func GetCard(ctx context.Context, name string, opt Options) (types.Dependency, e
 	if err != nil {
 		return types.Dependency{}, err
 	}
-	return assessWithDeclared(ctx, types.Dependency{Name: name}, "*", opt.Now(), opt)
+	dep, err := assessWithDeclared(ctx, types.Dependency{Name: name}, "*", opt.Now(), opt)
+	if err != nil || !opt.GitHub {
+		return dep, err
+	}
+	deps := []types.Dependency{dep}
+	if err := opt.enrich(ctx, deps); err != nil {
+		return types.Dependency{}, err
+	}
+	return deps[0], nil
 }

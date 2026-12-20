@@ -69,6 +69,51 @@ alias={package="real",version="=2.0.0"}
 	if err != nil || meta.Output != "cargo-deck.html" || meta.Cards != 2 || meta.Bytes != len(html) || string(html) != cliHTML || !strings.Contains(cliHTML, "cfg(windows)") || strings.Contains(cliHTML, "Rarity Atlas") {
 		t.Fatalf("render mismatch: %+v %v", meta, err)
 	}
+	t.Run("GitHub disabled", func(t *testing.T) {
+		plain, _ := cliResult(t, isolated, 0, "scan", "--ecosystem=cargo", "--github=false", "--out=-")
+		opts := map[string]any{"path": dir, "ecosystem": "cargo", "github": false}
+		raw := callData(ctx, t, session, "list_deck", opts)
+		var env wireEnvelope
+		var got any
+		if json.Unmarshal(raw, &env) != nil || env.SchemaVersion != "1.6" ||
+			json.Unmarshal(env.Data, &got) != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("false changed Cargo declarations: %s", raw)
+		}
+		opts["out"] = "disabled.html"
+		callData(ctx, t, session, "render_deck", opts)
+		data, err := os.ReadFile(filepath.Join(dir, "disabled.html"))
+		if err != nil || plain != cliHTML || string(data) != plain {
+			t.Fatal("false changed Cargo output")
+		}
+	})
+	t.Run("GitHub enabled on CLI", func(t *testing.T) {
+		out, diagnostic := cliResult(t, isolated, 2, "scan", "--ecosystem=cargo", "--github", "--out=blocked.html")
+		if out != "" || !strings.Contains(diagnostic, "Omit --github") {
+			t.Fatalf("unexpected output: %q %q", out, diagnostic)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "blocked.html")); !os.IsNotExist(err) {
+			t.Fatal("invalid request created a file")
+		}
+	})
+	for _, tool := range []string{"list_deck", "render_deck"} {
+		t.Run("GitHub enabled on "+tool, func(t *testing.T) {
+			opts := map[string]any{"path": dir, "ecosystem": "cargo", "github": true}
+			if tool == "render_deck" {
+				opts["out"] = "rejected.html"
+			}
+			res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: opts})
+			if err != nil || !res.IsError || len(res.Content) == 0 {
+				t.Fatalf("wanted a Cargo tool error, got %+v, %v", res, err)
+			}
+			message, ok := res.Content[0].(*mcp.TextContent)
+			if !ok || !strings.Contains(message.Text, "omit github") || res.StructuredContent != nil {
+				t.Fatalf("unexpected tool error: %+v", res)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "rejected.html")); !os.IsNotExist(err) {
+				t.Fatal("invalid request created a file")
+			}
+		})
+	}
 	t.Run("weight and label options", func(t *testing.T) {
 		const label = "case <&> demo"
 		scan, _ := cliResult(t, isolated, 0, "scan", "--ecosystem=cargo", "--cargo-weights", "--json")
