@@ -506,6 +506,12 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		switch r.URL.Path {
+		case "/boundary":
+			_, _ = fmt.Fprintf(w, `{"name":"boundary","dist-tags":{"latest":"9007199254740992.0.0"},
+				"versions":{"9007199254740992.0.0":{"dist":{"unpackedSize":8}},"1.0.0":{"license":"MIT","dist":{"unpackedSize":0}}},
+				"time":{"1.0.0":%q}}`, publishedAt)
+		case "/downloads/boundary":
+			_, _ = fmt.Fprint(w, `{"downloads":0}`)
 		case "/choice":
 			_, _ = fmt.Fprintf(w, `{"name":"choice","dist-tags":{"latest":"1.2.3-rc.2"},
 				"versions":{"1.2.2":{"license":"MIT","dist":{"unpackedSize":0}},"1.2.3-rc.2":{"dist":{"unpackedSize":8}}},
@@ -596,22 +602,27 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 	})
 
 	ctx, session := connectMCP(t, command)
-	t.Run("wildcard_alternative_excludes_latest_prerelease", func(t *testing.T) {
-		path := manifest(t, "alternatives", `{"dependencies":{"choice":">=1.2.3-rc.1 || *"}}`)
-		// npm simplifies the range to *. Only the stable record has a license.
-		data := callData(ctx, t, session, "check_deck", map[string]any{"path": path})
-		check := decodeData[types.CheckData](t, data, "check_deck", "dev")
-		if !check.Pass || check.Reason != "pass" || len(check.Dependencies) != 1 {
-			t.Errorf("MCP Check did not select the stable release: %s", data)
-		} else if d := check.Dependencies[0]; d.License != "MIT" || d.UnpackedSizeBytes == nil || *d.UnpackedSizeBytes != 0 {
-			t.Errorf("wrong selected facts: %+v", d)
-		}
-		raw, _ := cliResult(t, command, 0, "check", "--json", path)
-		cli := decodeData[types.CheckData](t, []byte(raw), "check", "dev")
-		if !reflect.DeepEqual(cli, check) {
-			t.Errorf("different CLI and MCP Checks: %s / %s", raw, data)
-		}
-	})
+	// Only the stable fallback has the expected license, date and known zero size.
+	for _, tc := range []struct{ name, manifestJSON string }{
+		{"oversized_latest_falls_back_to_valid_release", `{"dependencies":{"boundary":"*"}}`},
+		{"wildcard_alternative_excludes_latest_prerelease", `{"dependencies":{"choice":">=1.2.3-rc.1 || *"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := manifest(t, tc.name, tc.manifestJSON)
+			data := callData(ctx, t, session, "check_deck", map[string]any{"path": path})
+			check := decodeData[types.CheckData](t, data, "check_deck", "dev")
+			if !check.Pass || check.Reason != "pass" || len(check.Dependencies) != 1 {
+				t.Errorf("MCP Check did not select the stable release: %s", data)
+			} else if d := check.Dependencies[0]; d.License != "MIT" || d.LastPublish != publishedAt || d.UnpackedSizeBytes == nil || *d.UnpackedSizeBytes != 0 {
+				t.Errorf("wrong selected facts: %+v", d)
+			}
+			raw, _ := cliResult(t, command, 0, "check", "--json", path)
+			cli := decodeData[types.CheckData](t, []byte(raw), "check", "dev")
+			if !reflect.DeepEqual(cli, check) {
+				t.Errorf("different CLI and MCP Checks: %s / %s", raw, data)
+			}
+		})
+	}
 	t.Run("workspace_CLI_opt_in_and_MCP_root_only", func(t *testing.T) {
 		project := manifest(t, "npm workspace", `{"workspaces":["member"],"dependencies":{"fresh":"*"}}`)
 		member := filepath.Join(project, "member")

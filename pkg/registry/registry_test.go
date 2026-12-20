@@ -1064,6 +1064,14 @@ func TestNPMCompoundBounds(t *testing.T) {
 		declared, version string
 		want              bool
 	}{
+		{"9007199254740991.0.0", "9007199254740991.0.0", true},
+		{">=0.9007199254740991", "0.9007199254740991.0", true},
+		{"^1.0.9007199254740991", "1.0.9007199254740991", true},
+		{"1.0.0-9007199254740992", "1.0.0-9007199254740992", true},
+		{"1.0.0+9007199254740992", "1.0.0+9007199254740992", true},
+		{"*", "9007199254740992.0.0", false},
+		{"*", "v1.9007199254740992.0", false},
+		{"*", "1.0.9007199254740992", false},
 		{"^*", "1.2.3", true},
 		{"^x", "2.0.0", true},
 		{"^* >=1.2.3-rc.1", "1.2.3-rc.2", true},
@@ -1285,7 +1293,14 @@ func TestInvalidNPMComponentsRejectedBeforeLookup(t *testing.T) {
 		requests.Add(1)
 		return nil, errors.New("unexpected registry request")
 	})})
-	for _, declared := range []string{"01.2.3", "1.2.03", "v01.02.03", ">=01.02", "1.x.2", "*.1.2", "* || 01.2.3", "01.2.3 - 2"} {
+	for _, declared := range []string{
+		"01.2.3", "1.2.03", "v01.02.03", ">=01.02", "1.x.2", "*.1.2", "* || 01.2.3", "01.2.3 - 2",
+		"9007199254740992.0.0", ">=v0.9007199254740992.0", "1.0.0 - 1.0.9007199254740992",
+		"* || 9007199254740992.0.0", "1.9007199254740992.x",
+		// npm also validates the implicit upper or lower bound after expansion.
+		"^9007199254740991.0.0", "~0.9007199254740991.0", "^0.0.9007199254740991",
+		"9007199254740991.x", ">1.9007199254740991", "<=9007199254740991",
+	} {
 		t.Run(declared, func(t *testing.T) {
 			d, err := client.Fetch(t.Context(), "sample", declared)
 			if err != nil || d == nil || len(d.Errors) != 1 || d.Errors[0].Kind != types.FetchParse || d.Version != declared {

@@ -37,6 +37,8 @@ const (
 	// still growing; 128 MiB leaves headroom without an unbounded read.
 	maxMetadataRead  = int64(128 << 20)
 	maxDownloadsBody = int64(256 << 10)
+	// node-semver core components and JSON byte counts must be exact in JavaScript.
+	maxSafeInteger = 1<<53 - 1
 )
 
 // Client calls npm and uses the shared response cache.
@@ -334,8 +336,6 @@ func (d *versionDist) UnmarshalJSON(raw []byte) error {
 	type fields versionDist
 	var v fields
 	*d = versionDist{}
-	// Keep integers exact for JSON consumers that use binary64 numbers.
-	const maxSafeInteger = 1<<53 - 1
 	if json.Unmarshal(raw, &v) == nil && v.UnpackedSize != nil && *v.UnpackedSize >= 0 && *v.UnpackedSize <= maxSafeInteger {
 		*d = versionDist(v)
 	}
@@ -369,8 +369,8 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 	var best *semver.Version
 	if selected == "" {
 		for candidate, metadata := range p.Versions {
-			v, err := semver.StrictNewVersion(strings.TrimPrefix(candidate, "v"))
-			if metadata == nil || err != nil || v.Prerelease() != "" || !constraint.Check(v) {
+			v := publishedVersion(candidate)
+			if metadata == nil || v == nil || v.Prerelease() != "" || !constraint.Check(v) {
 				continue
 			}
 			// Build metadata has no semver precedence. Break ties by key so
@@ -399,9 +399,17 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 	return dep, nil
 }
 
-func matches(c *semver.Constraints, candidate string) bool {
+func publishedVersion(candidate string) *semver.Version {
 	v, err := semver.StrictNewVersion(strings.TrimPrefix(candidate, "v"))
-	if err != nil || !c.Check(v) {
+	if err != nil || max(v.Major(), v.Minor(), v.Patch()) > maxSafeInteger {
+		return nil
+	}
+	return v
+}
+
+func matches(c *semver.Constraints, candidate string) bool {
+	v := publishedVersion(candidate)
+	if v == nil || !c.Check(v) {
 		return false
 	}
 	if v.Prerelease() == "" {
@@ -480,22 +488,49 @@ func npmRange(declared string) (string, error) {
 	return normalized, nil
 }
 
-// Masterminds accepts leading zeros and numeric components after a
-// wildcard. Check the original core before expanding partial bounds.
+// Masterminds permits a wider numeric range than node-semver. Only the
+// major, minor and patch are bounded, not prerelease or build identifiers.
 func validNPMCore(term string) bool {
-	version := strings.TrimPrefix(strings.TrimLeft(term, "<>=~^"), "v")
+	raw := strings.TrimLeft(term, "<>=~^")
+	op := term[:len(term)-len(raw)]
+	version := strings.TrimPrefix(raw, "v")
 	core, _, _ := strings.Cut(version, "-")
 	core, _, _ = strings.Cut(core, "+")
+	var parts [3]uint64
+	n := 0
 	wildcard := false
 	for part := range strings.SplitSeq(core, ".") {
 		switch part {
 		case "*", "x", "X":
 			wildcard = true
 		default:
-			if wildcard || (len(part) > 1 && part[0] == '0') {
+			if wildcard || n == len(parts) || (len(part) > 1 && part[0] == '0') {
 				return false
 			}
+			value, err := strconv.ParseUint(part, 10, 64)
+			if err != nil || value > maxSafeInteger {
+				return false
+			}
+			parts[n] = value
+			n++
 		}
+	}
+	// npm expands some ranges by incrementing a component. The resulting
+	// comparator must also fit (for example, >1.2 becomes >=1.3.0).
+	if n == 0 {
+		return true
+	}
+	switch op {
+	case "^":
+		for _, value := range parts[:n] {
+			if value != 0 {
+				return value < maxSafeInteger
+			}
+		}
+	case "~", "~>":
+		return parts[min(n, 2)-1] < maxSafeInteger
+	case "", "=", ">", "<=":
+		return n == 3 || parts[n-1] < maxSafeInteger
 	}
 	return true
 }
@@ -548,13 +583,7 @@ func npmBound(term string) string {
 		return "<" + v.String() + "-0"
 	}
 	if strings.Contains(prefix, ".") {
-		if v.Minor() == ^uint64(0) {
-			return term
-		}
 		return ">=" + v.IncMinor().String()
-	}
-	if v.Major() == ^uint64(0) {
-		return term
 	}
 	return ">=" + v.IncMajor().String()
 }
