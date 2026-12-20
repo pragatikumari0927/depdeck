@@ -41,7 +41,8 @@ func main() {
 		},
 		{
 			Name: "optional-rare", Version: "^4.0.0", Tag: types.TagOptionalDependencies,
-			WeeklyDownloads: intPtr(2400), Rarity: types.RarityRare,
+			UnpackedSizeBytes: new(int64(524288)),
+			WeeklyDownloads:   intPtr(2400), Rarity: types.RarityRare,
 			Chaos: floatPtr(0.6), LastPublish: "2025-05-08T00:00:00Z", License: "BSD-2-Clause",
 			FlavorText: "A sample Card from the Optional group.", SpecialMove: "Side Quest",
 		},

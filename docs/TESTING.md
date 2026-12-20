@@ -49,6 +49,24 @@ the GitHub Actions tab.
 
 For each ticket, record commands and results in its completion notes. Do not claim a check passed if it did not run.
 
+## Package weight and HTML size
+
+Run the [renderer tests](../pkg/render/render_test.go) and benchmark from the repository root.
+
+```sh
+go test ./pkg/render -run '^(TestPackageSize|TestPackageWeight.*|TestDeckSizeFor47Cards)$' -count=1 -v
+go test ./pkg/render -run '^$' -bench '^BenchmarkRender47$' -benchmem -count=5
+```
+
+The root Deck ranks up to five known unpacked sizes by exact bytes, largest
+first. The tests place 1,025 bytes ahead of 1,024 even though both display
+as `1 KiB`, then break ties by ascending package name. They check escaped
+names, repeatable output, known zero, missing sizes and an empty Roster.
+
+The size test logs the uncompressed HTML length and fails at 150,000 bytes
+or more. The benchmark renders the same 47-Card fixture to `io.Discard`
+and reports time and allocations per render. It excludes npm and file I/O.
+
 ## Pixel Archive verification
 
 This historical record covers the Pixel Archive feature branch on 2026-11-14
@@ -94,15 +112,22 @@ between manifest sections.
 
 The browser check covers:
 
-- No HTTP or HTTPS browser requests.
+- Requests stay within the local HTML file and embedded data URLs.
 - Runtime, Development, Optional, and All Cards filters, including hidden
   Card layout and unchanged Rarity Atlas totals.
+- Under every filter the root Deck shows **Package weight** with
+  `3 of 7 known · 4 unavailable`, followed by `optional-rare` (512 KiB),
+  `runtime-legendary` (240 KiB) and `vite` (0 B). The Workspace Deck omits
+  the section and uses the same Card name typography.
+- With forced colors and reduced motion enabled, the selected filter has a
+  double border, scrolling uses `auto` and the Package weight checks still hold.
 - The five Atlas counts, semantic landmarks, labeled filter controls, and
   keyboard-visible focus.
 - The curated Vite symbol and generated fallback both have visible geometry at
   Card size, and the Rarity seal remains separate.
 - Hostile package names and versions as escaped text.
-- 100% and 200% root text size at 320, 390, 768, 1024, and 1440 CSS pixels.
+- No horizontal overflow in Card names or Package weight rows at 100% and
+  200% root text size at 320, 390, 768, 1024, and 1440 CSS pixels.
 
 Run the check locally with Node 24 and a Chromium executable:
 
@@ -112,8 +137,8 @@ go run ./scripts/browser-fixture --workspaces > /tmp/depdeck-workspace-fixture.h
 node scripts/verify-deck-reflow.cjs /path/to/chromium
 ```
 
-The browser test generates its own disposable fixture files; the first command
-is optional and lets a developer inspect the same fixture manually. Use
+The browser test generates its own disposable fixture files. The two
+`go run` commands are optional for manual inspection. Use
 `node_modules/.bin/playwright` from the pinned version to install Chromium as
 shown in `.github/workflows/test.yml`. On Windows, pass the path to a local
 Chrome or Chromium executable.
@@ -138,8 +163,8 @@ HTML Deck from that scan; headless Chrome then filmed the All, Runtime,
 Development, and Optional filters. The five Cards are `chalk` (Legendary,
 Runtime), `fsevents` (Legendary, Optional), `react` (Legendary, Runtime),
 `typescript` (Legendary, Development), and `vite` (Unknown, Runtime). `vite`
-shows as Unknown because the registry response exceeded the current size
-limit; see issue #97. The other facts are live registry results from the
+shows as Unknown because the registry response exceeded the size limit in
+effect at the time (issue #97). The other facts are live registry results from the
 capture date. The GIF includes package identity artwork: the curated Vite
 mark and deterministic fallback art, separate from the Rarity seal.
 

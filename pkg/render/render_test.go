@@ -524,7 +524,55 @@ func TestPackageSize(t *testing.T) {
 	}
 }
 
-func TestDeckSizeFor47Cards(t *testing.T) {
+func TestPackageWeight(t *testing.T) {
+	deps := []types.Dependency{
+		{Name: "tiny", UnpackedSizeBytes: new(int64(0))},
+		{Name: "z", UnpackedSizeBytes: new(int64(1025))},
+		{Name: "absent"},
+		{Name: "failed", UnpackedSizeBytes: new(int64(2048)), Errors: []types.FetchError{{Kind: types.FetchTimeout}}},
+		{Name: "b", UnpackedSizeBytes: new(int64(1024))},
+		{Name: "a", UnpackedSizeBytes: new(int64(1024))},
+		{Name: "<x>", UnpackedSizeBytes: new(int64(1<<53 - 1))},
+		{Name: "medium", UnpackedSizeBytes: new(int64(500))},
+	}
+	html := render(t, deps)
+	if !bytes.Contains(html, []byte("6 of 8 known · 2 unavailable")) {
+		t.Fatal("expected coverage of the whole roster including zero")
+	}
+	rows := regexp.MustCompile(`<bdi>(.*?)</bdi>`).FindAllSubmatch(html, -1)
+	want := []string{"&lt;x&gt;", "z", "a", "b", "medium"}
+	if len(rows) != len(want) {
+		t.Fatalf("got %d ranked packages, want five", len(rows))
+	}
+	for i, name := range want {
+		if string(rows[i][1]) != name {
+			t.Errorf("rank %d = %s, want %s", i+1, rows[i][1], name)
+		}
+	}
+	if bytes.Contains(html, []byte("<dd>2 KiB</dd>")) {
+		t.Fatal("degraded Card displayed a stale size")
+	}
+	if deps[0].Name != "tiny" || deps[3].UnpackedSizeBytes == nil || !bytes.Equal(html, render(t, deps)) {
+		t.Fatal("ranking changed input or repeated output")
+	}
+}
+
+func TestPackageWeightCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		deps []types.Dependency
+		want string
+	}{
+		{nil, "No direct packages to compare."},
+		{[]types.Dependency{{Name: "unknown"}}, "No unpacked sizes reported."},
+		{[]types.Dependency{{Name: "empty", UnpackedSizeBytes: new(int64(0))}}, `<data value="0">0 B</data>`},
+	} {
+		if !bytes.Contains(render(t, tc.deps), []byte(tc.want)) {
+			t.Errorf("missing %q", tc.want)
+		}
+	}
+}
+
+func deck47() []types.Dependency {
 	deps := make([]types.Dependency, 47)
 	downloads := []int{0, 1000, 5000, 10000}
 	for i := range deps {
@@ -533,7 +581,8 @@ func TestDeckSizeFor47Cards(t *testing.T) {
 			Name:    fmt.Sprintf("@fixture/package-%d-long-enough-to-wrap-on-mobile", i),
 			Version: "^1.0.0", Tag: types.TagDependencies,
 			WeeklyDownloads: weekly, Rarity: stats.Rarity(*weekly),
-			License: "Apache-2.0", LastPublish: "2026-03-13T00:00:00Z",
+			UnpackedSizeBytes: new(int64(i * 13579)),
+			License:           "Apache-2.0", LastPublish: "2026-03-13T00:00:00Z",
 			FlavorText:  "A dependable entry in the collection, with room to grow.",
 			SpecialMove: "Dependency Cascade",
 		}
@@ -544,8 +593,22 @@ func TestDeckSizeFor47Cards(t *testing.T) {
 			}
 		}
 	}
+	return deps
+}
+
+func BenchmarkRender47(b *testing.B) {
+	deps := deck47()
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := Render(deps, io.Discard); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestDeckSizeFor47Cards(t *testing.T) {
 	var out bytes.Buffer
-	if err := Render(deps, &out); err != nil {
+	if err := Render(deck47(), &out); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("47-card Deck: %d uncompressed bytes", out.Len())

@@ -360,6 +360,7 @@ func TestReleaseBinaryOffline(t *testing.T) {
 		}
 		html, err := os.ReadFile(filepath.Join(project, renderInfo.Output))
 		if err != nil || len(html) != renderInfo.Bytes || !strings.Contains(string(html), "Rarity Atlas") ||
+			!strings.Contains(string(html), "1 of 2 known · 1 unavailable") ||
 			!strings.Contains(string(html), "<dt>Package size (unpacked)</dt><dd>240 KiB</dd>") ||
 			!strings.Contains(string(html), "fresh") || !strings.Contains(string(html), "Archive Notice") {
 			t.Fatalf("MCP rendered Deck: error=%v size=%d info=%+v", err, len(html), renderInfo)

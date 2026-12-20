@@ -1,29 +1,31 @@
 {{ define "seal" -}}
 <svg class="rarity-seal" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><use href="#{{ . }}"></use></svg>
 {{- end -}}
-{{ define "card" }}<article class="card{{ if eq .Tier.Label "Unknown" }} card--no-data{{ end }}" data-rarity="{{ .Tier.Label }}" data-tag="{{ .Tag }}">
+{{ define "card" -}}
+{{ $dep := .Dependency -}}
+<article class="card{{ if eq .Tier.Label "Unknown" }} card--no-data{{ end }}" data-rarity="{{ .Tier.Label }}" data-tag="{{ $dep.Tag }}">
   <div class="rarity"><span class="rarity-label">{{ .Tier.Label }}</span>{{ template "seal" .Tier.Seal }}</div>
   <div class="card-art" aria-hidden="true"><svg class="package-art" data-artwork="{{ .ArtworkKind }}" viewBox="{{ .ArtworkViewBox }}" aria-hidden="true" focusable="false"><use href="#{{ .ArtworkID }}"></use></svg></div>
   <div class="card-body">
   <header>
-  {{ if .Grouped }}<h4 class="name">{{ .Name }}</h4>{{ else }}<h3 class="name">{{ .Name }}</h3>{{ end }}
-  <p class="version"><span>Declared version</span> {{ .Version }}</p>
-  {{ with .ResolvedVersion }}<p class="resolved"><span>Resolved version</span> {{ . }}</p>{{ end }}
+  {{ if .Grouped }}<h4 class="name">{{ $dep.Name }}</h4>{{ else }}<h3 class="name">{{ $dep.Name }}</h3>{{ end }}
+  <p class="version"><span>Declared version</span> {{ $dep.Version }}</p>
+  {{ with $dep.ResolvedVersion }}<p class="resolved"><span>Resolved version</span> {{ . }}</p>{{ end }}
   {{ with .TagLabel }}<p class="tag">{{ . }}</p>{{ end }}
   </header>
   {{ if .LocalPath }}<p class="resolved"><strong>Local workspace reference</strong> · {{ .LocalPath }}</p>{{ else }}<dl class="stats">
-  <div><dt>Weekly downloads</dt><dd{{ if not .WeeklyDownloads }} class="unavailable"{{ end }}>{{ with .WeeklyDownloads }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  <div><dt>Assessed version published</dt><dd{{ if not .Published }} class="unavailable"{{ end }}>{{ with .Published }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  <div><dt>Chaos</dt><dd{{ if not .Chaos }} class="unavailable"{{ end }}>{{ with .Chaos }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  <div><dt>License</dt><dd{{ if not .License }} class="unavailable"{{ end }}>{{ with .License }}{{ . }}{{ else }}Unavailable{{ end }}</dd></div>
-  <div><dt>Package size (unpacked)</dt><dd{{ if not .UnpackedSizeBytes }} class="unavailable"{{ end }}>{{ .PackageSize }}</dd></div>
+  <div><dt>Weekly downloads</dt>{{ with $dep.WeeklyDownloads }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
+  <div><dt>Assessed version published</dt>{{ with .Published }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
+  <div><dt>Chaos</dt>{{ with $dep.Chaos }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
+  <div><dt>License</dt>{{ with $dep.License }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
+  <div><dt>Package size (unpacked)</dt><dd{{ if not $dep.UnpackedSizeBytes }} class="unavailable"{{ end }}>{{ .PackageSize }}</dd></div>
   </dl>
   <section class="journal">
   {{ if .Grouped }}<h5>Field Journal</h5>{{ else }}<h4>Field Journal</h4>{{ end }}
-  {{ with .FlavorText }}<p class="flavor"><strong>Flavor</strong> · {{ . }}</p>{{ end }}
+  {{ with $dep.FlavorText }}<p class="flavor"><strong>Flavor</strong> · {{ . }}</p>{{ end }}
   {{ range .Journal }}<p>{{ . }}</p>{{ end }}
   </section>
-  {{- with .SpecialMove }}
+  {{- with $dep.SpecialMove }}
   <section class="move">{{ if $.Grouped }}<h5>Special Move</h5>{{ else }}<h4>Special Move</h4>{{ end }}<p>{{ . }}</p></section>
   {{- end }}
   {{- range .Notices }}
@@ -80,7 +82,7 @@
       color: var(--archive-ink);
       font: 0.9375rem/1.5 var(--font-html);
     }
-    h1, h2, h3, h4, p, dl, dd { margin: 0; }
+    h1, h2, h3, h4, h5, p, dl, dd { margin: 0; }
     .window {
       max-width: 100rem;
       margin-inline: auto;
@@ -188,7 +190,7 @@
       background: var(--archive-panel);
       text-align: center;
     }
-    .summary dt, .stats dt, .card h4 {
+    .summary dt, .stats dt, .card :where(h4:not(.name), h5) {
       font: 700 0.75rem/1.35 var(--font-display);
       color: var(--archive-muted);
     }
@@ -208,6 +210,39 @@
       shape-rendering: crispEdges;
       color: var(--tier-ink);
     }
+{{ if not .WorkspaceTitle }}
+    .weight {
+      font-size: .875rem;
+      overflow-wrap: anywhere;
+      padding-bottom: var(--space-3);
+    }
+    .weight h2 { background: #194551; }
+    .weight h2::before {
+      content: "";
+      display: inline-block;
+      width: 4px;
+      height: 4px;
+      background: var(--rarity-rare);
+      box-shadow: 6px 0 var(--rarity-rare), 6px -5px var(--rarity-rare),
+        12px 0 var(--rarity-rare), 12px -5px var(--rarity-rare), 12px -10px var(--rarity-rare);
+      margin-right: 20px;
+    }
+    .weight p { padding: 8px 12px 0; color: var(--archive-muted); }
+    .weight .weight-coverage { color: var(--archive-ink); font-weight: 650; }
+    .weight ol { margin: 0; padding: 0 12px 0 2.25em; }
+    .weight li { margin-top: 8px; }
+    .weight li::marker, .weight data { font: 700 .875rem var(--font-display); color: var(--rarity-rare); }
+    .weight li div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 6px; align-items: baseline; }
+    .weight bdi { font-weight: 650; }
+    .weight meter { display: block; width: 100%; height: 14px; }
+    @media (forced-colors: active) {
+      .weight meter, .weight h2::before { display: none; }
+    }
+    .weight meter::-webkit-meter-bar { background: var(--archive-panel); border: 0; border-radius: 0; }
+    .weight meter::-webkit-meter-optimum-value {
+      background: repeating-linear-gradient(90deg, var(--rarity-rare) 0 9px, #267384 9px 11px);
+    }
+{{ end }}
     .atlas-description {
       padding: var(--space-2) var(--space-3) 0;
       color: var(--archive-muted);
@@ -345,13 +380,6 @@
       opacity: 0.25;
       transform: rotate(45deg);
     }
-    .card-art .rarity-seal {
-      z-index: 1;
-      --seal-size: clamp(48px, 22%, 84px);
-      height: auto;
-      aspect-ratio: 1;
-      filter: drop-shadow(4px 4px #101525);
-    }
     .card-art .package-art {
       z-index: 1;
       width: clamp(56px, 28%, 96px);
@@ -383,7 +411,7 @@
       background: var(--archive-raised);
       font-size: 0.875rem;
     }
-    .journal h4, .move h4 { color: var(--tier-ink); }
+    .journal :is(h4, h5), .move :is(h4, h5) { color: var(--tier-ink); }
     .journal p { margin-top: var(--space-1); }
     .journal .flavor { color: var(--archive-muted); }
     .move {
@@ -415,7 +443,7 @@
       font: 900 1rem/1 var(--font-display);
     }
     .notice-label { color: var(--notice-ink); font: 700 0.75rem/1.4 var(--font-display); }
-    .notice h4 { margin-top: var(--space-1); color: inherit; font: 750 0.9375rem/1.35 var(--font-html); }
+    .notice :is(h4, h5) { margin-top: var(--space-1); color: inherit; font: 750 0.9375rem/1.35 var(--font-html); }
     .notice p { margin-top: var(--space-1); }
     .empty-deck, .filter-empty { color: var(--archive-muted); }
     .footer {
@@ -449,7 +477,6 @@
     }
     .workspace-section + .workspace-section { margin-top: var(--space-4); }
     .workspace-section-heading { margin-bottom: var(--space-2); }
-    .journal h5, .move h5 { color: var(--tier-ink); font-size: inherit; }
 {{ end }}  </style>
 </head>
 <body>
@@ -506,6 +533,23 @@
               <div><dt>Tags</dt><dd>{{ .TagCount }}</dd></div>
             </dl>
           </section>
+          {{ if not .WorkspaceTitle }}
+          <section class="weight panel" aria-labelledby="weight-heading">
+            <h2 id="weight-heading">Package weight</h2>
+            <p class="weight-coverage">{{ .Weight.Known }} of {{ len .Cards }} known · {{ .Weight.Unavailable }} unavailable</p>
+            {{ if .Weight.Largest }}
+            <p>Up to five largest unpacked packages across all Tags.</p>
+            <ol>
+              {{ range .Weight.Largest }}
+              <li><div><bdi>{{ .Name }}</bdi> <data value="{{ .UnpackedSizeBytes }}">{{ .PackageSize }}</data></div>
+                {{ if $.Weight.Max }}<meter aria-hidden="true" max="{{ $.Weight.Max }}" value="{{ .UnpackedSizeBytes }}"></meter>{{ end }}</li>
+              {{ end }}
+            </ol>
+            <p>Only files in each npm release count. The selected version may differ from your lockfile. This view excludes separate dependencies and disk usage.</p>
+            {{ else if .Cards }}<p>No unpacked sizes reported.</p>
+            {{ else }}<p>No direct packages to compare.</p>{{ end }}
+          </section>
+          {{ end }}
           <section class="rarity-atlas panel" aria-labelledby="rarity-atlas-heading">
             <h2 id="rarity-atlas-heading">Rarity Atlas</h2>
             <p class="atlas-description">Thresholds use weekly npm downloads. Counts cover all Cards in the Deck.</p>
