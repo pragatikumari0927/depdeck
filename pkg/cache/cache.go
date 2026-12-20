@@ -88,6 +88,9 @@ func (s *Store) Load(source, name string, class Class) (Entry, bool, error) {
 	p := s.path(source, name, class)
 	limit := int64(maxMetadataEntrySize)
 	bodyLimit := maxMetadataBodySize
+	if source == "github" {
+		limit, bodyLimit = 4096, 1024
+	}
 	if source == "npm-downloads" {
 		limit = maxDownloadsEntrySize
 		bodyLimit = maxDownloadsBodySize
@@ -171,6 +174,9 @@ func (s *Store) Put(source, name string, class Class, e Entry) error {
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return fmt.Errorf("json %s: %w", dest, err)
+	}
+	if source == "github" && (len(raw) > 4096 || len(e.Body) > 1024) {
+		return nil
 	}
 	tmp, err := os.CreateTemp(s.Root, ".put-*")
 	if err != nil {

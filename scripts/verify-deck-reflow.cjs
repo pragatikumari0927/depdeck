@@ -204,6 +204,13 @@ async function checkBrowser(grouped, rootNameStyle) {
     assert.ok(semantics.buttons.every(button => button.type === 'button'));
     assert.ok(semantics.headings.includes('H1') && semantics.headings.includes('H2') && semantics.headings.includes('H3'));
 
+    const repositoryRows = await evaluate(`[...document.querySelectorAll('.stats dt')]
+      .filter(label => label.textContent === 'GitHub repository')
+      .map(label => [label.nextElementSibling.textContent.trim(), Boolean(label.closest('.card').querySelector('.notice'))])`);
+    assert.deepEqual(repositoryRows, grouped ? [
+      ['fixture/zero · 0 stars', false],
+      ['fixture/offline · Stars unavailable', false],
+    ] : [], 'only opted-in Cards show repository data and GitHub failures keep npm assessment intact');
     const hostile = await evaluate('({' +
       'name: [...document.querySelectorAll(".name")].find(node => node.textContent.includes("<script>"))?.textContent,' +
       'version: [...document.querySelectorAll(".version")].find(node => node.textContent.includes("<img"))?.textContent,' +

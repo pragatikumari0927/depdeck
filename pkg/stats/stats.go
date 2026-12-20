@@ -52,6 +52,8 @@ func DefaultPolicy() types.CheckPolicy {
 func Apply(dep types.Dependency, weekly *int, lastPublish, now time.Time, license string, fetchErrs []types.FetchError) types.Dependency {
 	out := dep
 	out.UnpackedSizeBytes = nil
+	out.Repository = ""
+	out.GitHub = nil
 	if len(fetchErrs) > 0 {
 		out.Errors = fetchErrs
 		out.Rarity = ""

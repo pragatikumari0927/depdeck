@@ -14,6 +14,17 @@ func Wrap(tool string, data any, now time.Time) Envelope {
 	return Envelope{SchemaVersion: SchemaVersion, GeneratedAt: now.UTC().Format(time.RFC3339), GeneratedBy: "depdeck " + BuildVersion, Tool: tool, Data: data}
 }
 
+// WrapCards selects a schema from the requested operation, even for an empty Deck.
+func WrapCards(tool string, data any, now time.Time, github bool) Envelope {
+	e := Wrap(tool, data, now)
+	if github {
+		e.SchemaVersion = "1.3"
+	} else if tool == "list_workspace_decks" {
+		e.SchemaVersion = "1.2"
+	}
+	return e
+}
+
 // Tag identifies the package.json section that lists a dependency.
 type Tag string
 
@@ -56,7 +67,15 @@ const (
 	FetchParse     FetchKind = "parse"
 )
 
-// FetchError records a failure to read one npm fact.
+// GitHub records one repository outcome independently of npm assessment.
+type GitHub struct {
+	Repository string      `json:"repository"`
+	Stars      *int64      `json:"stars,omitempty"`
+	Error      *FetchError `json:"error,omitempty"`
+	Skipped    string      `json:"skipped,omitempty"`
+}
+
+// FetchError records a failure to read one source.
 type FetchError struct {
 	Source string    `json:"source"`
 	Kind   FetchKind `json:"kind"`
@@ -65,6 +84,8 @@ type FetchError struct {
 
 // Dependency contains a project's declared dependency and its npm facts.
 type Dependency struct {
+	// Repository is a validated npm hint for the optional second pass.
+	Repository        string       `json:"-"`
 	Name              string       `json:"name"`
 	Version           string       `json:"version"`
 	ResolvedVersion   string       `json:"resolved_version,omitempty"`
@@ -79,6 +100,7 @@ type Dependency struct {
 	SpecialMove       string       `json:"special_move,omitempty"`
 	FlavorSource      FlavorSource `json:"flavor_source,omitempty"`
 	Errors            []FetchError `json:"errors,omitempty"`
+	GitHub            *GitHub      `json:"github,omitempty"`
 }
 
 // Card contains the assessed facts for a package queried outside a Roster.
@@ -94,6 +116,7 @@ type Card struct {
 	SpecialMove       string       `json:"special_move,omitempty"`
 	FlavorSource      FlavorSource `json:"flavor_source,omitempty"`
 	Errors            []FetchError `json:"errors,omitempty"`
+	GitHub            *GitHub      `json:"github,omitempty"`
 }
 
 // StandaloneCard projects an assessed Dependency without its Roster fields.
@@ -103,7 +126,7 @@ func (d Dependency) StandaloneCard() Card {
 		UnpackedSizeBytes: d.UnpackedSizeBytes,
 		Chaos:             d.Chaos, LastPublish: d.LastPublish, License: d.License,
 		FlavorText: d.FlavorText, SpecialMove: d.SpecialMove,
-		FlavorSource: d.FlavorSource, Errors: d.Errors,
+		FlavorSource: d.FlavorSource, Errors: d.Errors, GitHub: d.GitHub,
 	}
 }
 

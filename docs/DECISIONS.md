@@ -33,7 +33,7 @@ Index only. Reasoning lives in `docs/adr/`.
 | D-027 | Read supported npm lockfiles for direct resolved versions only | [0027](adr/0027-direct-lockfile-version-enrichment.md) |
 | D-028 | Report selected npm package unpacked size on successful assessments | [0028](adr/0028-npm-unpacked-package-size.md) |
 | D-031 | Opt-in CLI npm Workspace Deck | [0031](adr/0031-opt-in-npm-workspace-deck.md) |
-| D-032 | Opt-in GitHub repository facts (implementation pending) | [0032](adr/0032-opt-in-github-enrichment.md) |
+| D-032 | Opt-in GitHub repository facts | [0032](adr/0032-opt-in-github-enrichment.md) |
 
 ## Standing conventions
 

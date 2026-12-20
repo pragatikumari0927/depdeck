@@ -149,6 +149,25 @@ After a successful npm fetch, `check` flags a Dependency if its Chaos exceeds 0.
 | `2` | Invalid input, usage, or a local error |
 | `3` | All dependencies in a nonempty Check had fetch errors |
 
+### Include public GitHub stars (unreleased)
+
+Source builds with [GitHub enrichment](docs/SPEC.md#github-enrichment)
+can look up the public repository declared by each selected npm version.
+
+```sh
+depdeck scan --github .
+depdeck scan --github --json .
+depdeck scan --github --workspaces .
+```
+
+For MCP, add `"github": true` to `list_deck`, `get_card` or `render_deck`.
+This sends the repository owner and name to GitHub without credentials.
+Skip this option if those identifiers are sensitive. Check stays npm-only.
+
+The Deck shows verified counts, including zero. Missing repository identity
+leaves the row out. An unsuccessful lookup leaves npm facts intact.
+Stars do not affect Rarity, Chaos or Check. Saved HTML works offline.
+
 ### Scan an npm workspace
 
 Source builds with the [Workspace Deck feature](docs/SPEC.md#workspace-deck)

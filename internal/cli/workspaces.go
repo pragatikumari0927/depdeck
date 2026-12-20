@@ -57,8 +57,7 @@ func runWorkspaceScan(ctx context.Context, path, target string, jsonMode bool, o
 		warnings(section.Dependencies, stderr)
 	}
 	if jsonMode {
-		envelope := types.Wrap("list_workspace_decks", data, time.Now())
-		envelope.SchemaVersion = "1.2"
+		envelope := types.WrapCards("list_workspace_decks", data, time.Now(), opt.GitHub)
 		if err := json.NewEncoder(stdout).Encode(envelope); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2

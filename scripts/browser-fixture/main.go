@@ -59,6 +59,9 @@ func main() {
 
 func renderFixture(deps []types.Dependency) error {
 	if len(os.Args) == 2 && os.Args[1] == "--workspaces" {
+		// Exercise the opt-in rows without making the fixture contact either service.
+		deps[0].GitHub = &types.GitHub{Repository: "fixture/zero", Stars: new(int64(0))}
+		deps[1].GitHub = &types.GitHub{Repository: "fixture/offline", Error: &types.FetchError{Source: "github", Kind: types.FetchNetwork}}
 		return render.Workspace(types.WorkspaceDeckData{Workspaces: []types.WorkspaceSection{
 			{Path: ".", Name: "sample-archive", Dependencies: []types.Dependency{deps[0], deps[4], deps[5]}},
 			{Path: "packages/development", Name: "development", Dependencies: []types.Dependency{deps[1], deps[3]}},

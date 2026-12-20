@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 
-**Implementation:** Pending
+**Implementation:** Available in source builds with #77.
 
 **Issue:** [#77](https://github.com/pragatikumari0927/depdeck/issues/77)
 
@@ -62,7 +62,7 @@ is an optional source of context after those steps.
    entries, and request an unconditional npm refresh for expired
    legacy entries during opt-in. `--no-cache` bypasses both caches.
 
-The [GitHub enrichment SPEC](../SPEC.md#github-enrichment-implementation-pending)
+The [GitHub enrichment SPEC](../SPEC.md#github-enrichment)
 owns the supported syntax, result shapes, status handling, exact limits,
 and verification criteria.
 
