@@ -28,6 +28,6 @@ toolchain. Source scans with 1.26.11 and 1.27.4 reported no findings.
 
 ## Consequences
 
-The minimum affects builds from current source. The MCP SDK and semver
-versions from ADR-0017 continue to apply. CLI, MCP, JSON, HTML, and archive
+The minimum affects builds from current source. See [ADR-0017](0017-go-runtime-and-npm-version-ranges.md) for the MCP SDK
+and semver dependency history. CLI, MCP, JSON, HTML, and archive
 formats retain their existing contracts.

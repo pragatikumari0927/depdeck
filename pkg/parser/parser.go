@@ -33,45 +33,58 @@ type packageLockEntry struct {
 
 // ParseFile reads a manifest file and returns direct dependencies in stable order.
 func ParseFile(path string) ([]types.Dependency, error) {
+	project, err := ParseRoot(path)
+	return project.Dependencies, err
+}
+
+// RootProject keeps the input identities from the same handles used to read the roster.
+type RootProject struct {
+	Manifest, Lockfile WorkspaceInput
+	Dependencies       []types.Dependency
+}
+
+// ParseRoot reads a single manifest and its optional adjacent lockfile.
+func ParseRoot(path string) (RootProject, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("stat %q: %w", path, err)
+		return RootProject{}, fmt.Errorf("stat %q: %w", path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("parse %q: manifest must be a regular file", path)
+		return RootProject{}, fmt.Errorf("parse %q: manifest must be a regular file", path)
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|workspaceReadFlag, 0)
 	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return RootProject{}, fmt.Errorf("parse %s: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
 	info, err = f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("stat %s: %w", path, err)
+		return RootProject{}, fmt.Errorf("stat %s: %w", path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("parse %q: manifest must be a regular file", path)
+		return RootProject{}, fmt.Errorf("parse %q: manifest must be a regular file", path)
 	}
 	if info.Size() > maxManifestSize {
-		return nil, fmt.Errorf("parse %s: manifest exceeds %d byte limit", path, maxManifestSize)
+		return RootProject{}, fmt.Errorf("parse %s: manifest exceeds %d byte limit", path, maxManifestSize)
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxManifestSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return RootProject{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	if len(raw) > maxManifestSize {
-		return nil, fmt.Errorf("parse %s: manifest exceeds %d byte limit", path, maxManifestSize)
+		return RootProject{}, fmt.Errorf("parse %s: manifest exceeds %d byte limit", path, maxManifestSize)
 	}
 	var m *manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", path, err)
+		return RootProject{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	if m == nil {
-		return nil, fmt.Errorf("parse %q: manifest must be a JSON object", path)
+		return RootProject{}, fmt.Errorf("parse %q: manifest must be a JSON object", path)
 	}
 	out := directDependencies(*m)
-	applyVersions(out, packageLockVersions(filepath.Join(filepath.Dir(path), "package-lock.json"), out))
-	return out, nil
+	lock := WorkspaceInput{Path: filepath.Join(filepath.Dir(path), "package-lock.json")}
+	readLockfile(&lock, out)
+	return RootProject{Manifest: WorkspaceInput{Path: path, Info: info}, Lockfile: lock, Dependencies: out}, nil
 }
 
 func directDependencies(m manifest) []types.Dependency {
@@ -88,23 +101,27 @@ func applyVersions(deps []types.Dependency, versions map[string]string) {
 	}
 }
 
-// packageLockVersions reads only direct package entries from supported npm
-// package-lock formats. A missing, malformed, unsupported, or oversized lock
-// file leaves resolved versions empty and does not prevent reading the Roster.
-func packageLockVersions(path string, deps []types.Dependency) map[string]string {
-	if len(deps) == 0 {
-		return nil
+// Missing, malformed or unsupported locks cannot prevent a scan. Preserve
+// the path and any readable file identity even when no pins are needed.
+func readLockfile(lock *WorkspaceInput, deps []types.Dependency) {
+	info, err := os.Stat(lock.Path)
+	if err != nil || !info.Mode().IsRegular() {
+		return
 	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPackageLockSize {
-		return nil
-	}
-	f, err := os.Open(path)
+	lock.Info = info
+	f, err := os.OpenFile(lock.Path, os.O_RDONLY|workspaceReadFlag, 0)
 	if err != nil {
-		return nil
+		return
 	}
 	defer func() { _ = f.Close() }()
-	return lockVersions(f, deps)
+	info, err = f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	lock.Info = info
+	if len(deps) > 0 {
+		applyVersions(deps, lockVersions(f, deps))
+	}
 }
 
 func lockVersions(f *os.File, deps []types.Dependency) map[string]string {

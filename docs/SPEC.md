@@ -112,7 +112,7 @@ Requires ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0019, ADR-0021.
 
 ## MCP surface
 
-Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK v1.8.0 and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.11` per ADR-0023.
+Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK pinned in [go.mod](../go.mod) and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.11` per ADR-0023.
 
 - `list_deck`: `{ path, tag?, flavor? }`
 - `get_card`: `{ name, flavor? }` — npm only; no Roster path
@@ -314,7 +314,9 @@ Exercise Linux, macOS, and Windows filesystems.
 
 ## Registry
 
-For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version` and any lockfile pin in `resolved_version`. The registry lookup neither uses nor sets `resolved_version`. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
+For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Only complete published version keys are eligible. If stable versions have equal precedence because only build metadata differs, use the lexicographically first key for the fallback. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version` and any lockfile pin in `resolved_version`. The registry lookup neither uses nor sets `resolved_version`. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
+
+Require one complete npm metadata JSON document with a versions object. Discard a cached document without this object before conditional refresh. Reject extra values or non-whitespace after the document. A timeout or transport failure while reading the body keeps its `timeout` or `network` kind and a fixed diagnostic.
 
 Stream successful npm metadata JSON and retain only the fields used for version selection, license, last_publish, and unpacked size. Bound the bytes read from a metadata response to 128 MiB and the retained metadata document to 32 MiB. Bound downloads response bodies to 256 KiB. Classify non-200 responses by status without reading their bodies. A 304 refreshes a valid stale metadata entry. Reject cross-origin and scheme-changing redirects, and allow at most ten same-origin redirects.
 

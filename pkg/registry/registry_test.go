@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/pkg/cache"
@@ -756,6 +758,56 @@ func TestFetchKeepsHTTPStatusWhenErrorBodyIsOversized(t *testing.T) {
 	}
 }
 
+func TestLatestPrereleaseRequiresMatchingTupleInSameAlternative(t *testing.T) {
+	body := []byte(`{"name":"pkg","dist-tags":{"latest":"1.2.3-beta.2"},"versions":{
+		"1.2.3-beta.2":{"license":"beta"},"1.2.2":{"license":"stable"}}}`)
+	for _, tc := range []struct{ declared, want string }{
+		{"^1.0.0-beta.1", "stable"},
+		{">=1.2.1-beta.1 <2", "stable"},
+		{"^1.0.0-beta.1 || >=1.2.3-beta.3", "stable"},
+		{"^2 || >=1.2.3-beta.1 <1.2.3", "beta"},
+		{"1.2.2 - 1.2.3-beta.2", "beta"},
+	} {
+		dep, err := parsePackument("pkg", tc.declared, tc.declared, body)
+		if err != nil || dep.License != tc.want {
+			t.Errorf("%q: got %+v, %v; want %s", tc.declared, dep, err, tc.want)
+		}
+	}
+}
+
+func TestMetadataBodyFailures(t *testing.T) {
+	const valid = `{"name":"pkg","versions":{"1.0.0":{}}}`
+	for _, tc := range []struct {
+		name string
+		body io.Reader
+		kind types.FetchKind
+	}{
+		{"timeout", io.MultiReader(strings.NewReader("{"), iotest.ErrReader(context.DeadlineExceeded)), types.FetchTimeout},
+		{"transport", io.MultiReader(strings.NewReader("{"), iotest.ErrReader(errors.New("private detail"))), types.FetchNetwork},
+		{"trailing transport failure", io.MultiReader(strings.NewReader(valid), iotest.ErrReader(errors.New("private detail"))), types.FetchNetwork},
+		{"second value", strings.NewReader(valid + " {}"), types.FetchParse},
+		{"trailing garbage", strings.NewReader(valid + " garbage"), types.FetchParse},
+		{"truncated JSON", strings.NewReader("{"), types.FetchParse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := slimMetadata(tc.body, 1024, 1024)
+			if err == nil {
+				t.Fatal("accepted incomplete or malformed metadata")
+			}
+			kind, detail := requestFailure(err)
+			if kind != tc.kind || strings.Contains(detail, "private detail") {
+				t.Fatalf("got %s %q, want %s and a safe diagnostic", kind, detail, tc.kind)
+			}
+		})
+	}
+	if _, err := slimMetadata(strings.NewReader(valid+" \n"), int64(len(valid)+2), 1024); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := slimMetadata(strings.NewReader(valid+" "), int64(len(valid)), 1024); !errors.Is(err, errResponseTooLarge) {
+		t.Fatalf("extra byte at read limit: %v", err)
+	}
+}
+
 func TestVersionSelectionPrereleaseRule(t *testing.T) {
 	t.Parallel()
 	body := []byte(`{"name":"pkg","dist-tags":{"latest":"2.0.0-beta.2"},"versions":{"1.9.0":{"license":"stable"},"2.0.0-beta.1":{"license":"beta-one"},"2.0.0-beta.2":{"license":"beta-two"}}}`)
@@ -1004,4 +1056,259 @@ func FuzzParsePackument(f *testing.F) {
 			t.Fatalf("successful parse changed requested identity: %+v", dep)
 		}
 	})
+}
+
+func TestNPMCompoundBounds(t *testing.T) {
+	// Expected membership checked with npm's node-semver 7.8.5.
+	for _, tc := range []struct {
+		declared, version string
+		want              bool
+	}{
+		{"9007199254740991.0.0", "9007199254740991.0.0", true},
+		{">=0.9007199254740991", "0.9007199254740991.0", true},
+		{"^1.0.9007199254740991", "1.0.9007199254740991", true},
+		{"1.0.0-9007199254740992", "1.0.0-9007199254740992", true},
+		{"1.0.0+9007199254740992", "1.0.0+9007199254740992", true},
+		{"*", "9007199254740992.0.0", false},
+		{"*", "v1.9007199254740992.0", false},
+		{"*", "1.0.9007199254740992", false},
+		{"^*", "1.2.3", true},
+		{"^x", "2.0.0", true},
+		{"^* >=1.2.3-rc.1", "1.2.3-rc.2", true},
+		{">=1.2.3-rc.1 || *", "1.2.3-rc.2", false},
+		{"* || 1.2.3-rc.2", "1.2.3-rc.2", false},
+		{">=1.2.3-rc.1 || >=0", "1.2.3-rc.2", false},
+		{">=1.2.3-rc.1 || 1.x", "1.2.3-rc.2", true},
+		{"1.x.x", "1.2.3", true},
+		{"1.2.3+001", "1.2.3", true},
+		{"~0.0.0 >=0.0.0-beta.1", "0.0.0-beta.2", true},
+		{"^0.0 >=0.0.0-beta.1", "0.0.0-beta.2", true},
+		{">=0.0.0", "0.0.0-beta.2", false},
+		{">1.2 >=1.3.0-beta.1", "1.3.0-beta.2", false},
+		{">1.2 >=1.3.0-beta.1", "1.3.0", true},
+		{"<1.2 >=1.2.0-beta.1", "1.2.0-beta.2", false},
+		{"<1.2.0 >=1.2.0-beta.1", "1.2.0-beta.2", true},
+		{">1.x >=2.0.0-beta.1", "2.0.0-beta.2", false},
+		{"~0.0.0-beta.1 >=1.1.0-beta.1", "1.1.0-beta.2", false},
+		{"~0.0.0-beta.1", "0.0.0-beta.2", true},
+		{"~0.0.0 <2", "0.1.0", false},
+		{"~0.0.0 || 2.x", "1.2.0", false},
+		{"~0.0.0 || 2.x", "2.1.1", true},
+		{"~0.0.0-beta.1", "0.1.0", false},
+		{"1.2 - 1.3", "1.3.1", true},
+	} {
+		r, err := npmRange(tc.declared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(`{"name":"pkg","dist-tags":{"latest":%q},"versions":{%q:{"license":"picked"}}}`, tc.version, tc.version)
+		dep, err := parsePackument("pkg", tc.declared, r, []byte(body))
+		if tc.want && (err != nil || dep.License != "picked") || !tc.want && !errors.Is(err, errNoCompatibleVersion) {
+			t.Errorf("%q with %s: got %+v, %v, want match %v", tc.declared, tc.version, dep, err, tc.want)
+		}
+	}
+}
+
+func TestFetchBodyFailures(t *testing.T) {
+	const metadata = `{"name":"pkg","versions":{"1.0.0":{"dist":{"unpackedSize":42}}}}`
+	for _, tc := range []struct {
+		name, body string
+		length     int
+		kind       types.FetchKind
+		detail     string
+	}{
+		{"short HTTP body", metadata, len(metadata) + 1, types.FetchNetwork, "npm request failed"},
+		{"incomplete JSON", "{", 1, types.FetchParse, "invalid npm metadata JSON"},
+		{"second document", metadata + " {}", 0, types.FetchParse, "invalid npm metadata JSON"},
+		{"private suffix", metadata + " private", 0, types.FetchParse, "invalid npm metadata JSON"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits.Add(1)
+				if tc.length != 0 {
+					w.Header().Set("Content-Length", strconv.Itoa(tc.length))
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			client := testClient(t, srv, testStore(t))
+			for range 2 {
+				dep, err := client.Fetch(t.Context(), "pkg", "*")
+				if err != nil || len(dep.Errors) != 1 || dep.Errors[0].Kind != tc.kind || dep.Errors[0].Detail != tc.detail || dep.UnpackedSizeBytes != nil {
+					t.Fatalf("unexpected result: %+v %v", dep, err)
+				}
+			}
+			if hits.Load() != 2 {
+				t.Fatalf("unexpected cache or downloads requests: %d", hits.Load())
+			}
+		})
+	}
+}
+
+type bodyTransport func(*http.Request) (*http.Response, error)
+
+func (f bodyTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestFetchBodyTimeoutAndCancellation(t *testing.T) {
+	for _, stage := range []string{"metadata", "downloads"} {
+		for _, abort := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/cancel=%t", stage, abort), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				tr := bodyTransport(func(req *http.Request) (*http.Response, error) {
+					var body io.Reader = strings.NewReader(`{"name":"pkg","versions":{"1.0.0":{}}}`)
+					if stage == "metadata" || strings.HasPrefix(req.URL.Path, "/downloads/") {
+						if abort {
+							cancel()
+						}
+						body = io.MultiReader(strings.NewReader("{"), iotest.ErrReader(fmt.Errorf("private: %w", os.ErrDeadlineExceeded)))
+					}
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+				})
+				client := New(testStore(t), &http.Client{Transport: tr})
+				dep, err := client.Fetch(ctx, "pkg", "*")
+				if abort {
+					if !errors.Is(err, context.Canceled) || dep != nil {
+						t.Fatalf("cancellation: %+v %v", dep, err)
+					}
+				} else if err != nil || len(dep.Errors) != 1 || dep.Errors[0].Kind != types.FetchTimeout || dep.Errors[0].Detail != "npm request timed out" {
+					t.Fatalf("timeout: %+v %v", dep, err)
+				}
+			})
+		}
+	}
+}
+
+func TestNonNPMComparatorsDoNotSelectLatest(t *testing.T) {
+	// node-semver 7.8.5 rejects these extensions accepted by other dialects.
+	for _, decl := range []string{"!=1.0.0", ">=1.0.0, <2", "==1.2.0", "=>1.2.0", "=<2.0.0", "1.2.3beta"} {
+		if got, err := npmRange(decl); err == nil {
+			t.Errorf("unsupported %q became %q", decl, got)
+		}
+	}
+}
+
+func TestFetchRecoversFromMissingVersions(t *testing.T) {
+	for _, bad := range []string{`{"name":"pkg"}`, `{"name":"pkg","versions":null}`} {
+		t.Run(bad, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/pkg" {
+					_, _ = io.WriteString(w, `{"downloads":0}`)
+					return
+				}
+				if calls.Add(1) == 1 {
+					_, _ = io.WriteString(w, bad)
+					return
+				}
+				_, _ = io.WriteString(w, `{"name":"pkg","versions":{"1.0.0":{"license":"MIT"}}}`)
+			}))
+			defer srv.Close()
+			store := testStore(t)
+			client := testClient(t, srv, store)
+			d, err := client.Fetch(t.Context(), "pkg", "*")
+			if err != nil || len(d.Errors) != 1 || d.Errors[0].Kind != types.FetchParse {
+				t.Errorf("invalid metadata: %+v %v", d, err)
+			}
+			if _, hit, err := store.Load(sourceNPM, "pkg", cache.ClassOK); err != nil || hit {
+				t.Errorf("cached incomplete response: %v", err)
+			}
+			d, err = client.Fetch(t.Context(), "pkg", "*")
+			if err != nil || calls.Load() != 2 || d.License != "MIT" || d.WeeklyDownloads == nil || *d.WeeklyDownloads != 0 {
+				t.Errorf("did not recover: %+v %v", d, err)
+			}
+		})
+	}
+}
+
+func TestFetchDiscardsIncompleteCachedMetadata(t *testing.T) {
+	for _, age := range []time.Duration{0, 25 * time.Hour} {
+		store := testStore(t)
+		if err := store.Put(sourceNPM, "pkg", cache.ClassOK, cache.Entry{Status: 200, FetchedAt: time.Now().Add(-age), ETag: "bad", Body: []byte(`{"name":"pkg"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("If-None-Match") != "" {
+				w.WriteHeader(304)
+				return
+			}
+			if r.URL.Path != "/pkg" {
+				_, _ = io.WriteString(w, `{"downloads":0}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"name":"pkg","versions":{"1.0.0":{"license":"ISC"}}}`)
+		}))
+		d, err := testClient(t, srv, store).Fetch(t.Context(), "pkg", "*")
+		srv.Close()
+		if err != nil || d.License != "ISC" {
+			t.Errorf("age %v: %+v %v", age, d, err)
+		}
+	}
+}
+
+func TestHTTPTimeoutAfterMetadataStarts(t *testing.T) {
+	for _, body := range []string{"{", `{"name":"pkg","versions":{"1.0.0":{}}}`} {
+		sent := make(chan struct{}, 1)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, body)
+			w.(http.Flusher).Flush()
+			sent <- struct{}{}
+			<-r.Context().Done()
+		}))
+		store := testStore(t)
+		client := testClient(t, srv, store)
+		client.timeout = 300 * time.Millisecond
+		dep, err := client.Fetch(t.Context(), "pkg", "*")
+		srv.Close()
+		if len(sent) != 1 || err != nil || len(dep.Errors) != 1 || dep.Errors[0].Kind != types.FetchTimeout || dep.Errors[0].Detail != "npm request timed out" {
+			t.Fatalf("body %q: %+v %v", body, dep, err)
+		}
+		if _, hit, err := store.Load(sourceNPM, "pkg", cache.ClassOK); hit || err != nil {
+			t.Fatalf("timeout cached: %v", err)
+		}
+	}
+}
+
+func TestPublishedVersionIdentity(t *testing.T) {
+	// A published version is complete. A range like "2" is not a release.
+	// When build metadata ties, prefer the canonical key deterministically.
+	for _, body := range []string{
+		`{"name":"pkg","dist-tags":{"latest":"2"},"versions":{"2":{"license":"wrong"},"1.0.0":{"license":"MIT","dist":{"unpackedSize":0}}}}`,
+		`{"name":"pkg","versions":{"1.0.0+local":{"license":"wrong"},"1.0.0":{"license":"MIT","dist":{"unpackedSize":0}}}}`,
+	} {
+		for range 64 {
+			d, err := parsePackument("pkg", "*", "*", []byte(body))
+			if err != nil || d.License != "MIT" || d.UnpackedSizeBytes == nil || *d.UnpackedSizeBytes != 0 {
+				t.Errorf("inconsistent published version: %+v %v", d, err)
+				break
+			}
+		}
+	}
+}
+
+func TestInvalidNPMComponentsRejectedBeforeLookup(t *testing.T) {
+	var requests atomic.Int32
+	client := New(testStore(t), &http.Client{Transport: bodyTransport(func(*http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return nil, errors.New("unexpected registry request")
+	})})
+	for _, declared := range []string{
+		"01.2.3", "1.2.03", "v01.02.03", ">=01.02", "1.x.2", "*.1.2", "* || 01.2.3", "01.2.3 - 2",
+		"9007199254740992.0.0", ">=v0.9007199254740992.0", "1.0.0 - 1.0.9007199254740992",
+		"* || 9007199254740992.0.0", "1.9007199254740992.x",
+		// npm also validates the implicit upper or lower bound after expansion.
+		"^9007199254740991.0.0", "~0.9007199254740991.0", "^0.0.9007199254740991",
+		"9007199254740991.x", ">1.9007199254740991", "<=9007199254740991",
+	} {
+		t.Run(declared, func(t *testing.T) {
+			d, err := client.Fetch(t.Context(), "sample", declared)
+			if err != nil || d == nil || len(d.Errors) != 1 || d.Errors[0].Kind != types.FetchParse || d.Version != declared {
+				t.Fatalf("expected parse failure for %q: %+v, %v", declared, d, err)
+			}
+		})
+	}
+	if got := requests.Load(); got != 0 {
+		t.Errorf("invalid declarations made %d requests", got)
+	}
 }

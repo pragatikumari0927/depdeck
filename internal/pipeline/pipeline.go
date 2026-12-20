@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,26 +74,56 @@ func ManifestPath(path string) (string, error) {
 	if err != nil {
 		return "", &ManifestError{Path: path, error: fmt.Errorf("stat project path %s: %w", path, err)}
 	}
+	dir, name := filepath.Split(path)
 	if info.IsDir() {
-		return filepath.Join(path, "package.json"), nil
+		dir, name = path, "package.json"
+	}
+	// Joining first would collapse link/.. to the wrong project on Unix.
+	if runtime.GOOS != "windows" && strings.Contains("/"+dir+"/", "/../") {
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", &ManifestError{Path: path, error: err}
+		}
+		return filepath.Join(dir, name), nil
+	}
+	if info.IsDir() {
+		return filepath.Join(path, name), nil
 	}
 	return path, nil
 }
 
+// ReadRoot resolves one input for assessment and output protection.
+func ReadRoot(path string) (parser.RootProject, error) {
+	manifest, err := ManifestPath(path)
+	if err != nil {
+		return parser.RootProject{}, err
+	}
+	project, err := parser.ParseRoot(manifest)
+	if err != nil {
+		return parser.RootProject{}, &ManifestError{Path: manifest, error: err}
+	}
+	return project, nil
+}
+
 // Run assesses one root Roster.
 func Run(ctx context.Context, path string, opt Options) ([]types.Dependency, error) {
+	if err := opt.Flavor.Validate(); err != nil {
+		return nil, err
+	}
+	project, err := ReadRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	return AssessRoot(ctx, project, opt)
+}
+
+// AssessRoot assesses the already parsed roster after any output checks.
+func AssessRoot(ctx context.Context, project parser.RootProject, opt Options) ([]types.Dependency, error) {
 	opt, err := opt.ready()
 	if err != nil {
 		return nil, err
 	}
-	manifest, err := ManifestPath(path)
-	if err != nil {
-		return nil, err
-	}
-	deps, err := parser.ParseFile(manifest)
-	if err != nil {
-		return nil, &ManifestError{Path: manifest, error: err}
-	}
+	deps := project.Dependencies
 	sortDependencies(deps)
 	if err := assessAll(ctx, deps, opt); err != nil {
 		return nil, err

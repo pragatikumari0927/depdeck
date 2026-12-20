@@ -159,38 +159,26 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		return runWorkspaceScan(ctx, path, *output, *jsonMode, opt, stdout, stderr)
 	}
 
+	project, err := pipeline.ReadRoot(path)
+	if err != nil {
+		reportAssessmentError(stderr, err)
+		return 2
+	}
 	target := *output
 	var fileTarget string
 	var validate func() error
 	if !*jsonMode && target != "-" {
-		manifest, err := pipeline.ManifestPath(path)
-		if err != nil {
-			reportAssessmentError(stderr, err)
-			return 2
-		}
-		manifestInfo, err := snapshotFile(manifest)
-		if err != nil {
-			reportManifestError(stderr, manifest, err)
-			return 2
-		}
-		path = manifest
 		if target == "" {
-			target = filepath.Join(filepath.Dir(manifest), "deck.html")
+			target = filepath.Join(filepath.Dir(project.Manifest.Path), "deck.html")
 		}
-		lock := filepath.Join(filepath.Dir(manifest), "package-lock.json")
-		// The optional lockfile may be absent. Protect its path either way.
-		lockInfo, _ := snapshotFile(lock)
-		inputs := []parser.WorkspaceInput{
-			{Path: manifest, Info: manifestInfo},
-			{Path: lock, Info: lockInfo},
-		}
+		inputs := []parser.WorkspaceInput{project.Manifest, project.Lockfile}
 		fileTarget, validate, err = prepareOutput(ctx, target, inputs, false)
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 	}
-	deps, err := pipeline.Run(ctx, path, opt)
+	deps, err := pipeline.AssessRoot(ctx, project, opt)
 	if err != nil {
 		reportAssessmentError(stderr, err)
 		return 2

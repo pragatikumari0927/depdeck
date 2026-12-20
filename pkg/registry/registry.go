@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +37,8 @@ const (
 	// still growing; 128 MiB leaves headroom without an unbounded read.
 	maxMetadataRead  = int64(128 << 20)
 	maxDownloadsBody = int64(256 << 10)
+	// node-semver core components and JSON byte counts must be exact in JavaScript.
+	maxSafeInteger = 1<<53 - 1
 )
 
 // Client calls npm and uses the shared response cache.
@@ -125,7 +129,7 @@ func (c *Client) Fetch(ctx context.Context, name, declared string) (*types.Depen
 	}
 	if hasStale {
 		var cached packument
-		if json.Unmarshal(stale.Body, &cached) != nil || cached.Name != name {
+		if json.Unmarshal(stale.Body, &cached) != nil || cached.Name != name || cached.Versions == nil {
 			if err := c.store.Delete(sourceNPM, name, cache.ClassOK); err != nil {
 				return nil, fmt.Errorf("remove corrupt cache %s: %w", name, err)
 			}
@@ -332,8 +336,6 @@ func (d *versionDist) UnmarshalJSON(raw []byte) error {
 	type fields versionDist
 	var v fields
 	*d = versionDist{}
-	// Keep integers exact for JSON consumers that use binary64 numbers.
-	const maxSafeInteger = 1<<53 - 1
 	if json.Unmarshal(raw, &v) == nil && v.UnpackedSize != nil && *v.UnpackedSize >= 0 && *v.UnpackedSize <= maxSafeInteger {
 		*d = versionDist(v)
 	}
@@ -341,6 +343,7 @@ func (d *versionDist) UnmarshalJSON(raw []byte) error {
 }
 
 var errNoCompatibleVersion = errors.New("no published version matches the declared range")
+var errInvalidMetadata = errors.New("invalid npm metadata JSON")
 var errResponseTooLarge = errors.New("registry response exceeds size limit")
 
 func parsePackument(name, declared, rangeText string, body []byte) (*types.Dependency, error) {
@@ -350,6 +353,9 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 	}
 	if p.Name != name {
 		return nil, errors.New("registry metadata name does not match requested package")
+	}
+	if p.Versions == nil {
+		return nil, errInvalidMetadata
 	}
 	constraint, err := semver.NewConstraint(rangeText)
 	if err != nil {
@@ -363,11 +369,13 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 	var best *semver.Version
 	if selected == "" {
 		for candidate, metadata := range p.Versions {
-			v, err := semver.NewVersion(candidate)
-			if metadata == nil || err != nil || v.Prerelease() != "" || !constraint.Check(v) {
+			v := publishedVersion(candidate)
+			if metadata == nil || v == nil || v.Prerelease() != "" || !constraint.Check(v) {
 				continue
 			}
-			if best == nil || v.GreaterThan(best) {
+			// Build metadata has no semver precedence. Break ties by key so
+			// iteration order cannot change the selected facts.
+			if best == nil || v.GreaterThan(best) || (v.Equal(best) && candidate < selected) {
 				best = v
 				selected = candidate
 			}
@@ -391,18 +399,45 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 	return dep, nil
 }
 
+func publishedVersion(candidate string) *semver.Version {
+	v, err := semver.StrictNewVersion(strings.TrimPrefix(candidate, "v"))
+	if err != nil || max(v.Major(), v.Minor(), v.Patch()) > maxSafeInteger {
+		return nil
+	}
+	return v
+}
+
 func matches(c *semver.Constraints, candidate string) bool {
-	v, err := semver.NewVersion(candidate)
-	return err == nil && c.Check(v)
+	v := publishedVersion(candidate)
+	if v == nil || !c.Check(v) {
+		return false
+	}
+	if v.Prerelease() == "" {
+		return true
+	}
+	// Masterminds enables all prereleases for a comparator set containing
+	// one. npm requires a prerelease on this exact tuple in a matching set.
+	// String expands hyphen ranges and separates individual comparators.
+	for group := range strings.SplitSeq(c.String(), " || ") {
+		set, err := semver.NewConstraint(group)
+		if err != nil || !set.Check(v) {
+			continue
+		}
+		for _, term := range strings.Fields(group) {
+			bound, err := semver.NewVersion(strings.TrimLeft(term, "<>=!~^"))
+			if err == nil && bound.Prerelease() != "" && bound.Major() == v.Major() &&
+				bound.Minor() == v.Minor() && bound.Patch() == v.Patch() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func npmRange(declared string) (string, error) {
 	rangeText := strings.TrimSpace(declared)
 	if rangeText == "" {
 		return "", errors.New("unsupported npm declaration")
-	}
-	if rangeText == "~0.0.0" {
-		return ">=0.0.0 <0.1.0", nil
 	}
 	lower := strings.ToLower(rangeText)
 	for _, prefix := range []string{"npm:", "workspace:", "file:", "link:", "git:", "git+", "http:", "https:", "github:"} {
@@ -413,10 +448,144 @@ func npmRange(declared string) (string, error) {
 	if strings.Contains(rangeText, "/") {
 		return "", errors.New("unsupported npm declaration")
 	}
-	if _, err := semver.NewConstraint(rangeText); err != nil {
+	// The constraint library also understands non-npm operators.
+	if strings.ContainsAny(rangeText, "!,") || strings.Contains(rangeText, "=>") || strings.Contains(rangeText, "=<") {
 		return "", errors.New("unsupported npm version range")
 	}
-	return rangeText, nil
+	constraint, err := semver.NewConstraint(rangeText)
+	if err != nil {
+		return "", errors.New("unsupported npm version range")
+	}
+	// Work on validated comparators so spaces, hyphens and OR groups keep
+	// their meaning. Both latest and the stable fallback use these bounds.
+	groups := strings.Split(constraint.String(), " || ")
+	for i, group := range groups {
+		terms := strings.Fields(group)
+		bounds := terms[:0]
+		for _, term := range terms {
+			if !validNPMCore(term) {
+				return "", errors.New("unsupported npm version range")
+			}
+			if bound := npmBound(term); bound != "" {
+				bounds = append(bounds, bound)
+			}
+		}
+		if len(bounds) == 0 {
+			groups[i] = "*"
+		} else {
+			groups[i] = strings.Join(bounds, " ")
+		}
+	}
+	// npm collapses the whole OR to * when one alternative is unrestricted.
+	// Validate every group first so a wildcard cannot hide malformed input.
+	if slices.Contains(groups, "*") {
+		return "*", nil
+	}
+	normalized := strings.Join(groups, " || ")
+	if len(normalized) > semver.MaxConstraintLen {
+		return "", errors.New("unsupported npm version range")
+	}
+	return normalized, nil
+}
+
+// Masterminds permits a wider numeric range than node-semver. Only the
+// major, minor and patch are bounded, not prerelease or build identifiers.
+func validNPMCore(term string) bool {
+	raw := strings.TrimLeft(term, "<>=~^")
+	op := term[:len(term)-len(raw)]
+	version := strings.TrimPrefix(raw, "v")
+	core, _, _ := strings.Cut(version, "-")
+	core, _, _ = strings.Cut(core, "+")
+	var parts [3]uint64
+	n := 0
+	wildcard := false
+	for part := range strings.SplitSeq(core, ".") {
+		switch part {
+		case "*", "x", "X":
+			wildcard = true
+		default:
+			if wildcard || n == len(parts) || (len(part) > 1 && part[0] == '0') {
+				return false
+			}
+			value, err := strconv.ParseUint(part, 10, 64)
+			if err != nil || value > maxSafeInteger {
+				return false
+			}
+			parts[n] = value
+			n++
+		}
+	}
+	// npm expands some ranges by incrementing a component. The resulting
+	// comparator must also fit (for example, >1.2 becomes >=1.3.0).
+	if n == 0 {
+		return true
+	}
+	switch op {
+	case "^":
+		for _, value := range parts[:n] {
+			if value != 0 {
+				return value < maxSafeInteger
+			}
+		}
+	case "~", "~>":
+		return parts[min(n, 2)-1] < maxSafeInteger
+	case "", "=", ">", "<=":
+		return n == 3 || parts[n-1] < maxSafeInteger
+	}
+	return true
+}
+
+// npm drops the redundant >=0.0.0 floor, so another term can opt in to a
+// prerelease of 0.0.0. Masterminds also omits the upper bound for ~0.0.0.
+func npmBound(term string) string {
+	raw := strings.TrimLeft(term, "<>=!~^")
+	op := term[:len(term)-len(raw)]
+	version, _, _ := strings.Cut(strings.TrimPrefix(raw, "v"), "+")
+	if strings.Contains(version, "-") {
+		if (op == "~" || op == "~>") && strings.HasPrefix(version, "0.0.0-") {
+			return ">=" + version + " <0.1.0-0"
+		}
+		return term
+	}
+	prefix := strings.TrimRight(version, ".xX*")
+	switch prefix {
+	case "":
+		if op == "<" || op == ">" {
+			return "<0.0.0-0"
+		}
+		return ""
+	case "0", "0.0", "0.0.0":
+		switch op {
+		case ">=":
+			return ""
+		case "^", "~", "~>", "", "=":
+			if prefix == "0" {
+				return "<1.0.0-0"
+			}
+			if prefix == "0.0" || op == "~" || op == "~>" {
+				return "<0.1.0-0"
+			}
+			if op == "^" {
+				return "<0.0.1-0"
+			}
+		}
+	}
+	// Strict partial bounds exclude prereleases at the boundary.
+	// <1.2 means <1.2.0-0 and >1.2 means >=1.3.0.
+	if (op != "<" && op != ">") || strings.Count(prefix, ".") > 1 {
+		return term
+	}
+	v, err := semver.NewVersion(prefix)
+	if err != nil {
+		return term
+	}
+	if op == "<" {
+		return "<" + v.String() + "-0"
+	}
+	if strings.Contains(prefix, ".") {
+		return ">=" + v.IncMinor().String()
+	}
+	return ">=" + v.IncMajor().String()
 }
 
 // ValidPackageName reports whether name is a supported npm package identity.
@@ -536,11 +705,24 @@ func readBounded(r io.Reader, limit int64) ([]byte, error) {
 // and the per-version time map, so they cannot replace the full document.
 func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 	var p packument
-	if err := json.NewDecoder(&capReader{r: r, limit: readLimit}).Decode(&p); err != nil {
-		if errors.Is(err, errResponseTooLarge) {
-			return nil, err
+	reader := &capReader{r: r, limit: readLimit}
+	dec := json.NewDecoder(reader)
+	err := dec.Decode(&p)
+	if err == nil {
+		// Only JSON whitespace may follow the document. Token avoids
+		// decoding a second object into memory.
+		if _, end := dec.Token(); end != io.EOF {
+			err = errInvalidMetadata
 		}
-		return nil, &metadataDecodeError{err: err}
+	}
+	if reader.n > readLimit {
+		return nil, errResponseTooLarge
+	}
+	if reader.readErr != nil {
+		return nil, reader.readErr
+	}
+	if err != nil {
+		return nil, errInvalidMetadata
 	}
 	slim, err := json.Marshal(p)
 	if err != nil {
@@ -572,9 +754,10 @@ func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 // capReader counts bytes and fails when the read exceeds limit. One extra byte
 // is allowed so a document that ends exactly on the limit is still accepted.
 type capReader struct {
-	r     io.Reader
-	n     int64
-	limit int64
+	r       io.Reader
+	n       int64
+	limit   int64
+	readErr error
 }
 
 func (c *capReader) Read(p []byte) (int, error) {
@@ -589,6 +772,9 @@ func (c *capReader) Read(p []byte) (int, error) {
 		p = p[:remain]
 	}
 	n, err := c.r.Read(p)
+	if err != nil && err != io.EOF {
+		c.readErr = err
+	}
 	c.n += int64(n)
 	if c.n > c.limit {
 		return n, errResponseTooLarge
@@ -625,27 +811,18 @@ func degraded(name string, kind types.FetchKind, detail string) *types.Dependenc
 }
 
 func requestFailure(err error) (types.FetchKind, string) {
-	var decode *metadataDecodeError
+	var transport net.Error
 	switch {
 	case errors.Is(err, errResponseTooLarge):
 		return types.FetchParse, "npm response exceeds size limit"
-	case errors.As(err, &decode):
-		return types.FetchParse, decode.Error()
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, errInvalidMetadata):
+		return types.FetchParse, errInvalidMetadata.Error()
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &transport) && transport.Timeout():
 		return types.FetchTimeout, "npm request timed out"
 	default:
 		return types.FetchNetwork, "npm request failed"
 	}
 }
-
-// metadataDecodeError marks a JSON error from streaming a packument so it is
-// classified as a parse failure, not a network failure.
-type metadataDecodeError struct {
-	err error
-}
-
-func (e *metadataDecodeError) Error() string { return e.err.Error() }
-func (e *metadataDecodeError) Unwrap() error { return e.err }
 
 func encodeName(name string) string {
 	return url.PathEscape(name)

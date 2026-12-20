@@ -44,3 +44,18 @@ func TestScanOutputThroughJunction(t *testing.T) {
 		t.Fatal("missing Deck")
 	}
 }
+
+func TestScanRefusesWindowsLockfileAliases(t *testing.T) {
+	for _, mode := range [][]string{{"scan"}, {"scan", "--workspaces"}} {
+		for _, name := range []string{"package-lock.json.", "package-lock.json ", "PACKAGE-LOCK.JSON. "} {
+			root := t.TempDir()
+			writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+			reg := &workspaceFixtureRegistry{}
+			out, diag, code := workspaceCLI(pipeline.Options{Registry: reg}, append(mode, "--out", filepath.Join(root, name), root)...)
+			files, err := os.ReadDir(root)
+			if code != 2 || out != "" || len(reg.called) != 0 || err != nil || len(files) != 1 {
+				t.Errorf("%v %q: exit %d, requests %v, files %v, %v, %s", mode, name, code, reg.called, files, err, diag)
+			}
+		}
+	}
+}

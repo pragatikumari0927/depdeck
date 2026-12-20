@@ -438,3 +438,70 @@ func TestWarningsQuoteControlCharacters(t *testing.T) {
 		t.Fatalf("warning = %q", got)
 	}
 }
+
+func TestWorkspaceKeepsMovedRootLockWithoutRootDependencies(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"workspaces":["member"]}`)
+	writeWorkspaceFixture(t, root, "member/package.json", `{"dependencies":{"sample":"*"}}`)
+	const original = `{"lockfileVersion":3,"packages":{"member":{}}}`
+	writeWorkspaceFixture(t, root, "package-lock.json", original)
+	lock, target := filepath.Join(root, "package-lock.json"), filepath.Join(root, "deck.html")
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		if err := os.Rename(lock, target); err != nil {
+			return nil, err
+		}
+		return &types.Dependency{}, os.WriteFile(lock, []byte("{}"), 0600)
+	})
+	stdout, diag, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--workspaces", "--out", target, root)
+	if code != 2 || stdout != "" || !strings.Contains(diag, "overwrite") {
+		t.Errorf("exit %d: %s", code, diag)
+	}
+	for path, want := range map[string]string{lock: "{}", target: original} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("changed %s (%d bytes): %v", path, len(got), err)
+		}
+	}
+}
+
+func TestScanRejectsDirectoryInPlaceOfManifest(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json/package.json", `{"dependencies":{"sample":"*"}}`)
+	registry := &workspaceFixtureRegistry{}
+	out, diag, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", root)
+	if code != 2 || out != "" || !strings.Contains(diag, "manifest") || len(registry.called) != 0 {
+		t.Errorf("exit %d: %s, requests %v", code, diag, registry.called)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "deck.html")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Deck", err)
+	}
+}
+
+func TestScanFollowsProjectParentAfterSymlink(t *testing.T) {
+	// On Unix the parent of a directory link is the target's parent.
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves .. lexically")
+	}
+	dir := t.TempDir()
+	writeWorkspaceFixture(t, dir, "package.json", `{"dependencies":{"wrong":"*"}}`)
+	writeWorkspaceFixture(t, dir, "actual/package.json", `{}`)
+	if err := os.Mkdir(filepath.Join(dir, "actual", "child"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join("actual", "child"), link); err != nil {
+		t.Fatal(err)
+	}
+	registry := &workspaceFixtureRegistry{}
+	for _, suffix := range []string{"/..", "/../package.json"} {
+		out, diag, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", link+suffix)
+		if code != 0 || out != "" || len(registry.called) != 0 {
+			t.Errorf("exit %d: %s, requests %v", code, diag, registry.called)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "deck.html")); !os.IsNotExist(err) {
+			t.Error("wrote to lexical parent")
+		}
+		if _, err := os.Stat(filepath.Join(dir, "actual", "deck.html")); err != nil {
+			t.Error(err)
+		}
+	}
+}
