@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pragatikumari0927/depdeck/internal/jsonfields"
 	"github.com/pragatikumari0927/depdeck/pkg/cache"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
@@ -118,7 +120,14 @@ func (c client) cached(result *types.GitHub) bool {
 
 func cachedStars(e cache.Entry, id string) *int64 {
 	var body types.GitHub
-	if e.FetchedAt.After(time.Now()) || json.Unmarshal(e.Body, &body) != nil || body.Repository != id || body.Stars == nil || *body.Stars < 0 || body.Error != nil || body.Skipped != "" {
+	if e.FetchedAt.After(time.Now()) {
+		return nil
+	}
+	err := jsonfields.Object(bytes.NewReader(e.Body), map[string]any{
+		"repository": &body.Repository, "stars": &body.Stars,
+		"error": &body.Error, "skipped": &body.Skipped,
+	})
+	if err != nil || body.Repository != id || body.Stars == nil || *body.Stars < 0 || body.Error != nil || body.Skipped != "" {
 		return nil
 	}
 	return body.Stars
@@ -249,27 +258,30 @@ func rateLimited(resp *http.Response) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var msg struct {
-		Message string `json:"message"`
+	if len(data) > maxResponse {
+		return false, nil
 	}
-	return len(data) <= maxResponse && json.Unmarshal(data, &msg) == nil && strings.Contains(strings.ToLower(msg.Message), "rate limit"), nil
+	var message string
+	err = jsonfields.Object(bytes.NewReader(data), map[string]any{"message": &message})
+	return err == nil && strings.Contains(strings.ToLower(message), "rate limit"), nil
 }
 
 func parseStars(data []byte, id string) *int64 {
-	var body struct {
-		Name       string          `json:"full_name"`
-		Private    *bool           `json:"private"`
-		Visibility json.RawMessage `json:"visibility"`
-		Stars      *int64          `json:"stargazers_count"`
-	}
-	if json.Unmarshal(data, &body) != nil || Identity(body.Name) != id || body.Private == nil || *body.Private || body.Stars == nil || *body.Stars < 0 {
+	var name string
+	var private *bool
+	var stars *int64
+	var visibility json.RawMessage
+	err := jsonfields.Object(bytes.NewReader(data), map[string]any{
+		"full_name": &name, "private": &private, "visibility": &visibility, "stargazers_count": &stars,
+	})
+	if err != nil || Identity(name) != id || private == nil || *private || stars == nil || *stars < 0 {
 		return nil
 	}
-	if body.Visibility != nil {
-		var visibility string
-		if json.Unmarshal(body.Visibility, &visibility) != nil || visibility != "public" {
+	if visibility != nil {
+		var value string
+		if json.Unmarshal(visibility, &value) != nil || value != "public" {
 			return nil
 		}
 	}
-	return body.Stars
+	return stars
 }

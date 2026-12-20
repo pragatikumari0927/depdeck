@@ -91,3 +91,41 @@ func TestRepositoryProjectionBounds(t *testing.T) {
 		t.Fatal("excess projection retained or marker lost")
 	}
 }
+
+func TestExactRepositoryKeys(t *testing.T) {
+	for _, tc := range []struct{ root, version, want string }{
+		{`"Repository":"github:x/fake"`, "", ""},
+		{`"repository":"github:x/root"`, `,"Repository":"github:x/fake"`, "x/root"},
+		{`"repository":"github:x/root"`, `,"repository":null,"Repository":"github:x/fake"`, ""},
+		{`"repository":"github:x/root"`, `,"repository":{"url":null,"URL":"github:x/fake"}`, ""},
+		{`"repository":"github:x/root"`, `,"repository":{"u\u0072l":"github:x/real","URL":"github:x/fake"}`, "x/real"},
+	} {
+		raw := `{"name":"p",` + tc.root + `,"versions":{"1.0.0":{"license":"MIT"` + tc.version + `}},"repositories_checked":true}`
+		slim, err := slimMetadata(strings.NewReader(raw), maxMetadataRead, maxMetadataBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, body := range [][]byte{[]byte(raw), slim} {
+			dep, err := parsePackument("p", "*", "*", body)
+			if err != nil || dep.Repository != tc.want || dep.License != "MIT" {
+				t.Errorf("%s: want %q and MIT, got %+v, %v", body, tc.want, dep, err)
+			}
+		}
+	}
+	const old = `{"name":"p","repository":"github:x/fake","versions":{"1.0.0":{}},"REPOSITORIES_CHECKED":true}`
+	if dep, err := parsePackument("p", "*", "*", []byte(old)); err != nil || dep.Repository != "" {
+		t.Errorf("trusted noncanonical cache marker: %+v %v", dep, err)
+	}
+}
+
+func TestRepositoryLatestKey(t *testing.T) {
+	raw := `{"name":"pkg","dist-tags":{"latest":"1.0.0","LATEST":"2.0.0"},"versions":{"1.0.0":{"license":"MIT","repository":"github:x/right"},"2.0.0":{"repository":"github:x/wrong"}}}`
+	slim, err := slimMetadata(strings.NewReader(raw), maxMetadataRead, maxMetadataBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := parsePackument("pkg", "*", "*", slim)
+	if err != nil || dep.Repository != "x/right" || dep.License != "MIT" {
+		t.Fatalf("case variant changed selection: %+v %v", dep, err)
+	}
+}

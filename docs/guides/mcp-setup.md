@@ -397,10 +397,10 @@ or its `package.json` for project operations.
 | `check_deck` | `path` | Default policy verdict, flagged and assessed dependencies, and any Fetch errors on their Cards. |
 | `render_deck` | `path`; optional `out`, `flavor` | Writes the canonical self-contained Pixel Archive HTML and returns its relative path, Card count, and byte size. It defaults to `deck.html`, never overwrites an existing file, and keeps output inside the project. |
 
-The tag values are `dependencies`, `devDependencies`, and
-`optionalDependencies`. Flavor accepts `rule` and `none`. MCP and ordinary CLI
-JSON use schema `1.1`. In source builds, only the CLI command
-`depdeck scan --workspaces --json` uses schema `1.2` with `data.workspaces`.
+The npm tag values are `dependencies`, `devDependencies`, and
+`optionalDependencies`. Flavor accepts `rule` and `none`.
+Default npm calls use schema `1.1`. Check the major version of
+`schema_version` and read `data` by shape.
 The [output contract](../SPEC.md#envelope) explains the data shapes and
 the [MCP contract](../SPEC.md#mcp-surface) lists the arguments.
 For an empty Check, v1.1.0 and current source builds return `data.dependencies: []`.
@@ -414,6 +414,42 @@ offline tests to verify all four tool calls, including `get_card` and
 ```sh
 go test ./cmd/depdeck ./internal/mcp -count=1
 ```
+
+### Look up GitHub stars
+
+This option is off by default. Use a source build that offers `github` in
+the tool's input schema. Published v1.1.0 lacks this option. A lookup sends
+the repository owner and name from npm metadata to GitHub without credentials.
+Leave it off if you cannot share those names.
+
+For example, ask your agent to check the project's development dependencies.
+
+> Use depdeck’s `list_deck` with `tag` set to `devDependencies` and `github`
+> set to true. Group packages by repository. Show missing counts separately
+> and keep verified zeros. Do not write any files.
+
+Here are the tool arguments. Replace the example path with your project path.
+
+```json
+{"path": "/home/me/atlas", "tag": "devDependencies", "github": true}
+```
+
+Only the selected group gets GitHub lookups. Read each entry in
+`data.dependencies`. Several packages can share a repository. Count its
+stars once if you report a total.
+
+| Card field | Meaning |
+| --- | --- |
+| `github.stars` | Verified star count, including zero. |
+| `github.error` | The lookup failed. Keep the npm facts. |
+| `github.skipped` | No lookup was attempted. |
+| No `github` field | No usable repository identity on this Card. |
+
+With `github: true`, `list_deck` and `get_card` return schema `1.3` even
+when no stars are available. For a saved Deck, call `render_deck` with
+`path` and `github: true` and omit `tag`. Its reply still describes the
+HTML file (schema `1.1`). `check_deck` does not accept `github`.
+See [GitHub enrichment](../SPEC.md#github-enrichment) for the lookup rules.
 
 ### Compare package sizes
 

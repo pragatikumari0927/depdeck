@@ -1,10 +1,12 @@
 package registry
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
 	"github.com/pragatikumari0927/depdeck/internal/github"
+	"github.com/pragatikumari0927/depdeck/internal/jsonfields"
 	"github.com/pragatikumari0927/depdeck/pkg/cache"
 )
 
@@ -17,11 +19,8 @@ const unsupported repository = "-"
 func (r *repository) UnmarshalJSON(raw []byte) error {
 	var value string
 	if len(raw) > 0 && raw[0] == '{' {
-		var obj struct {
-			URL string `json:"url"`
-		}
-		if json.Unmarshal(raw, &obj) == nil {
-			value = obj.URL
+		if jsonfields.Object(bytes.NewReader(raw), map[string]any{"url": &value}) != nil {
+			value = ""
 		}
 	} else if json.Unmarshal(raw, &value) != nil {
 		value = ""

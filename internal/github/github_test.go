@@ -293,3 +293,25 @@ func TestOversizeCache(t *testing.T) {
 		}
 	}
 }
+
+func TestExactGitHubKeys(t *testing.T) {
+	for _, raw := range []string{
+		strings.Replace(success, "full_name", "Full_name", 1),
+		strings.Replace(success, "private", "PRIVATE", 1),
+		strings.Replace(success, "stargazers_count", "Stargazers_Count", 1),
+		strings.Replace(success, `"private":false`, `"private":true,"PRIVATE":false`, 1),
+		strings.Replace(success, `"visibility":"public"`, `"visibility":"internal","Visibility":"public"`, 1),
+	} {
+		if parseStars([]byte(raw), "a/b") != nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	for _, raw := range []string{`{"Repository":"a/b","stars":1}`, `{"repository":"a/b","Stars":1}`, `{"repository":"a/b","stars":null,"Stars":1}`} {
+		if cachedStars(cache.Entry{Body: []byte(raw)}, "a/b") != nil {
+			t.Errorf("accepted cached %s", raw)
+		}
+	}
+	if limited, err := rateLimited(response(403, `{"MESSAGE":"rate limit"}`)); limited || err != nil {
+		t.Errorf("unexpected rate limit %t, %v", limited, err)
+	}
+}

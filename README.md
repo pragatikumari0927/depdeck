@@ -151,8 +151,11 @@ After a successful npm fetch, `check` flags a Dependency if its Chaos exceeds 0.
 
 ### Include public GitHub stars (unreleased)
 
-Source builds with [GitHub enrichment](docs/SPEC.md#github-enrichment)
-can look up the public repository declared by each selected npm version.
+Run `depdeck scan --help` and look for `-github`. Use `--github` to show
+the star count of a public repository listed in npm metadata. This option
+is off by default and absent from v1.1.0. A lookup sends the owner and
+repository name to GitHub without credentials. Leave it off if those
+names are sensitive.
 
 ```sh
 depdeck scan --github .
@@ -160,13 +163,13 @@ depdeck scan --github --json .
 depdeck scan --github --workspaces .
 ```
 
-For MCP, add `"github": true` to `list_deck`, `get_card` or `render_deck`.
-This sends the repository owner and name to GitHub without credentials.
-Skip this option if those identifiers are sensitive. Check stays npm-only.
+A verified zero means the repository has no stars. A missing count means
+depdeck could not verify one. Neither affects npm facts, Rarity, Chaos or
+Check. The saved Deck still works offline.
 
-The Deck shows verified counts, including zero. Missing repository identity
-leaves the row out. An unsuccessful lookup leaves npm facts intact.
-Stars do not affect Rarity, Chaos or Check. Saved HTML works offline.
+For an agent, see [GitHub stars over MCP](docs/guides/mcp-setup.md#look-up-github-stars).
+The [GitHub contract](docs/SPEC.md#github-enrichment) covers lookup limits
+and cache behavior.
 
 ### Scan an npm workspace
 
@@ -179,10 +182,11 @@ depdeck scan --workspaces --json .
 ```
 
 The HTML command writes `workspace-deck.html` with one section per manifest.
-Local workspace references get an Unknown Card without an npm lookup. The
-JSON command writes `data.workspaces` with schema `1.2`. Only CLI Scan accepts
-`--workspaces`. Ordinary Scan, Check, and MCP use one manifest and schema
-`1.1`. Published v1.1.0 uses the root-only scanner.
+Local workspace references get an Unknown Card without an npm lookup.
+Workspace JSON uses `data.workspaces` and schema `1.2` by default. Adding
+`--github` changes the schema to `1.3` and keeps the workspace groups.
+Only CLI Scan accepts `--workspaces`. Check, MCP and the published v1.1.0
+scanner read one npm project at a time.
 
 ## Connect your coding agent
 
