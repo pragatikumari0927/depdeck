@@ -16,6 +16,11 @@ const expected = {
   optionalDependencies: ['optional-rare', 'optional-unknown'],
 };
 const expectedAtlas = { Legendary: '1 Card', Epic: '1 Card', Rare: '1 Card', Common: '1 Card', Unknown: '3 Cards' };
+const expectedWeight = {
+  heading: 'Package weight',
+  coverage: '3 of 7 known · 4 unavailable',
+  rows: [['optional-rare', '512 KiB'], ['runtime-legendary', '240 KiB'], ['vite', '0 B']],
+};
 
 function makeFixture(grouped) {
   const args = ['run', './scripts/browser-fixture'];
@@ -30,7 +35,7 @@ function makeFixture(grouped) {
   return result.stdout;
 }
 
-async function checkBrowser(grouped) {
+async function checkBrowser(grouped, rootNameStyle) {
   console.log(grouped ? 'Workspace Deck' : 'Single-Roster Deck');
   const profile = await mkdtemp(path.join(tmpdir(), 'depdeck-browser-'));
   const firstDeck = path.join(profile, 'deck.html');
@@ -117,19 +122,44 @@ async function checkBrowser(grouped) {
     async function activeAtlas() {
       return evaluate('Object.fromEntries([...document.querySelectorAll(".atlas-row")].map(row => [row.dataset.rarity, row.querySelector(".atlas-count").textContent.trim()]))');
     }
+    async function checkWeight(scenario) {
+      const weight = await evaluate(`(() => {
+        const section = document.querySelector(".weight");
+        if (!section) return null;
+        const text = node => node?.checkVisibility() && node.textContent.trim();
+        return {
+          heading: text(section.querySelector("#weight-heading")),
+          coverage: text(section.querySelector(".weight-coverage")),
+          rows: [...section.querySelectorAll("ol > li")].map(row =>
+            [text(row.querySelector("bdi")), text(row.querySelector("data"))]),
+        };
+      })()`);
+      assert.deepEqual(weight, grouped ? null : expectedWeight, 'Package weight ' + scenario);
+    }
     async function visibleNames() {
       return evaluate('[...document.querySelectorAll(".card:not([hidden]) .name")].map(node => node.textContent)');
     }
 
     await send('Network.enable');
     await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*'] });
-    const navigation = await send('Page.navigate', { url: pathToFileURL(firstDeck).href });
+    const deckURL = pathToFileURL(firstDeck).href;
+    const navigation = await send('Page.navigate', { url: deckURL });
     assert.ok(!navigation.errorText, navigation.errorText);
     for (let attempt = 0; attempt < 120; attempt++) {
       if (await evaluate('document.readyState === "complete" && Boolean(document.querySelector(".masthead"))')) break;
       await delay(50);
     }
     assert.equal(await evaluate('document.querySelectorAll(".card").length'), 7, 'fixture should contain seven Cards');
+    const nameStyle = await evaluate(`(() => {
+      const name = document.querySelector(".card ${grouped ? 'h4' : 'h3'}.name");
+      const { fontFamily, fontSize, fontWeight } = getComputedStyle(name);
+      return { fontFamily, fontSize, fontWeight };
+    })()`);
+    if (grouped) {
+      assert.deepEqual(nameStyle, rootNameStyle, 'Workspace Card names must match single-Roster Card typography');
+      const margins = await evaluate('[...document.querySelectorAll(".card h5")].map(h => getComputedStyle(h).marginBottom)');
+      assert.ok(margins.length && margins.every(margin => margin === '0px'), 'Workspace Card subheadings have no bottom margin');
+    }
     assert.deepEqual(await activeAtlas(), expectedAtlas, 'Atlas counts must match the complete assessed Deck');
     const sizes = await evaluate(`Object.fromEntries([...document.querySelectorAll(".card")].map(card => {
       const label = [...card.querySelectorAll(".stats dt")].find(dt => dt.textContent === "Package size (unpacked)");
@@ -137,8 +167,13 @@ async function checkBrowser(grouped) {
       return [card.querySelector(".name").textContent, value?.matches("dd") && value.checkVisibility() && value.textContent];
     }))`);
     assert.equal(sizes['runtime-legendary'], '240 KiB');
+    assert.equal(sizes['optional-rare'], '512 KiB');
     assert.equal(sizes.vite, '0 B');
     assert.equal(sizes['development-epic'], 'Unavailable');
+    await checkWeight('on load');
+    if (!grouped) {
+      assert.deepEqual(await visibleNames(), [...expected['']].sort(), 'weight ranking preserves Card order');
+    }
     const packageArtwork = await evaluate('(() => {' +
       'const arts = [...document.querySelectorAll(".package-art")];' +
       'const curated = arts.find(art => art.dataset.artwork === "vite");' +
@@ -186,6 +221,7 @@ async function checkBrowser(grouped) {
       const actual = await visibleNames();
       assert.deepEqual([...actual].sort(), [...names].sort(), `visible Cards for filter ${tag || 'all'}`);
       assert.deepEqual(await activeAtlas(), expectedAtlas, `Atlas totals changed under filter ${tag || 'all'}`);
+      await checkWeight('under filter ' + (tag || 'all'));
       assert.equal(await evaluate('document.querySelector(".filters [aria-pressed=\\"true\\"]").getAttribute("data-filter")'), tag);
       const visibleCount = names.length;
       assert.equal(await evaluate('document.getElementById("view-count").textContent'), `${visibleCount} of 7 in view`);
@@ -231,7 +267,7 @@ async function checkBrowser(grouped) {
         const result = await evaluate('(() => {' +
           'document.documentElement.style.fontSize = ' + JSON.stringify(scale + '%') + ';' +
           'const root = document.documentElement;' +
-          'const targets = document.querySelectorAll(".masthead, .masthead h1, .summary dt, .atlas-row, .stats dd, .notice, .workspace-section-heading");' +
+          'const targets = document.querySelectorAll(".masthead, .masthead h1, .summary dt, .atlas-row, .weight, .weight-coverage, .weight li, .weight bdi, .weight data, .name, .stats dd, .notice, .workspace-section-heading");' +
           'return { width: root.clientWidth, scrollWidth: root.scrollWidth,' +
           'overflow: [...targets].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()) };' +
           '})()');
@@ -241,12 +277,21 @@ async function checkBrowser(grouped) {
         console.log(scenario + ': passed');
       }
     }
-    const external = requests.filter(url => /^https?:/i.test(url));
+    await send('Emulation.setEmulatedMedia', { features: [
+      { name: 'forced-colors', value: 'active' },
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+    ] });
+    await checkWeight('with forced colors and reduced motion');
+    assert.equal(await evaluate('getComputedStyle(document.documentElement).scrollBehavior'), 'auto');
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".filters [aria-pressed=true]")).borderStyle'), 'double',
+      'forced colors distinguish the selected filter');
+    const external = requests.filter(url => url !== deckURL && !url.startsWith('data:'));
     const failedExternal = failedRequests.filter(url => url && /^https?:/i.test(url));
-    assert.deepEqual(external, [], 'Deck attempted external HTTP requests');
+    assert.deepEqual(external, [], 'Deck attempted to load resources outside the HTML file');
     assert.deepEqual(failedExternal, [], 'Deck attempted blocked external requests');
     console.log('No external network requests: passed');
     console.log('Filters, Atlas totals, keyboard focus, semantics, hostile text, and deterministic output: passed');
+    return nameStyle;
   } finally {
     socket?.close();
     browser.kill();
@@ -255,7 +300,7 @@ async function checkBrowser(grouped) {
   }
 }
 
-checkBrowser(false).then(() => checkBrowser(true)).catch(error => {
+checkBrowser(false).then(rootNameStyle => checkBrowser(true, rootNameStyle)).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

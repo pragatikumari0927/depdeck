@@ -83,6 +83,7 @@ type deckView struct {
 	Legendary      int
 	Unknown        int
 	TagCount       int
+	Weight         packageWeight
 }
 
 func rarityIndex(dep types.Dependency) int {
@@ -111,6 +112,10 @@ func tagLabel(tag types.Tag) string {
 }
 
 func makeCard(dep types.Dependency, tier rarityTier) deckCard {
+	// Degraded Cards cannot contribute a size to either view (ADR-0028).
+	if len(dep.Errors) != 0 {
+		dep.UnpackedSizeBytes = nil
+	}
 	card := deckCard{Dependency: dep, Tier: tier, TagLabel: tagLabel(dep.Tag), Published: dep.LastPublish}
 	var journalDate string
 	if published, err := time.Parse(time.RFC3339, dep.LastPublish); err == nil {
@@ -122,10 +127,41 @@ func makeCard(dep types.Dependency, tier rarityTier) deckCard {
 	return card
 }
 
+type packageWeight struct {
+	Largest            []*deckCard
+	Known, Unavailable int
+	Max                int64
+}
+
+// The stable sort keeps equal sizes in the Cards' existing name order.
+// Sort pointers separately so the Deck itself stays in name order.
+func rankPackages(cards []deckCard) packageWeight {
+	known := make([]*deckCard, 0, len(cards))
+	for i := range cards {
+		if cards[i].UnpackedSizeBytes != nil {
+			known = append(known, &cards[i])
+		}
+	}
+	sort.SliceStable(known, func(i, j int) bool {
+		return *known[i].UnpackedSizeBytes > *known[j].UnpackedSizeBytes
+	})
+	weight := packageWeight{
+		Largest:     known[:min(5, len(known))],
+		Known:       len(known),
+		Unavailable: len(cards) - len(known),
+	}
+	if len(known) != 0 {
+		weight.Max = *known[0].UnpackedSizeBytes
+	}
+	return weight
+}
+
 // Render writes deterministic, escaped Deck HTML to w.
 func Render(deps []types.Dependency, w io.Writer) error {
 	deck := newDeckBuilder()
+	deck.view.Cards = make([]deckCard, 0, len(deps))
 	deck.addCards(cardEntries(deps), false)
+	deck.view.Weight = rankPackages(deck.view.Cards)
 	return deckTpl.Execute(w, deck.view)
 }
 

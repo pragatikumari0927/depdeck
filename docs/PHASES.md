@@ -52,8 +52,10 @@ See the [changelog](../CHANGELOG.md),
 ## Unreleased
 
 [ADR-0028](adr/0028-npm-unpacked-package-size.md) adds the unpacked size
-of the assessed npm package when available. Installed disk usage and
-partial facts on degraded Cards remain outside this change.
+of the assessed npm package when available. The root Deck compares up to
+five direct packages in [Package weight](SPEC.md#package-weight).
+Installed disk usage and partial facts on degraded Cards remain outside
+this change.
 
 ## Deferred ideas
 

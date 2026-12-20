@@ -378,12 +378,10 @@ persistent configuration. After approval, add only the depdeck entry.
 Use the absolute executable if PATH is unavailable. Launch it with the
 single argument mcp. Keep the existing server entries.
 
-After reloading the client, verify that depdeck exposes list_deck, get_card,
-check_deck, and render_deck. For a smoke test, create a disposable project
-with an empty package.json and call list_deck, check_deck, and render_deck
-using its absolute path. The empty project avoids live npm; render_deck should
-create `deck.html` in that disposable project. Report the results, any step I
-must do in the client, and how to remove the new configuration.
+After reloading the client, confirm that list_deck, get_card, check_deck,
+and render_deck appear in the server's tool list. Do not call the tools or
+create a Deck during setup. Report the results, any step I must do in the
+client, and how to remove the new configuration.
 ```
 
 ## Verify the tools
@@ -400,9 +398,11 @@ or its `package.json` for project operations.
 | `render_deck` | `path`; optional `out`, `flavor` | Writes the canonical self-contained Pixel Archive HTML and returns its relative path, Card count, and byte size. It defaults to `deck.html`, never overwrites an existing file, and keeps output inside the project. |
 
 The tag values are `dependencies`, `devDependencies`, and
-`optionalDependencies`. Flavor accepts `rule` and `none`. CLI JSON and MCP use
-schema `1.1`. The [output contract](../SPEC.md#envelope) explains the data
-shapes and the [MCP contract](../SPEC.md#mcp-surface) lists the arguments.
+`optionalDependencies`. Flavor accepts `rule` and `none`. MCP and ordinary CLI
+JSON use schema `1.1`. In source builds, only the CLI command
+`depdeck scan --workspaces --json` uses schema `1.2` with `data.workspaces`.
+The [output contract](../SPEC.md#envelope) explains the data shapes and
+the [MCP contract](../SPEC.md#mcp-surface) lists the arguments.
 For an empty Check, v1.1.0 and current source builds return `data.dependencies: []`.
 The published `v1.0.0` release omits that field for empty Checks.
 
@@ -414,6 +414,31 @@ offline tests to verify all four tool calls, including `get_card` and
 ```sh
 go test ./cmd/depdeck ./internal/mcp -count=1
 ```
+
+### Compare package sizes
+
+Published v1.1.0 predates package sizes. Point your client at a
+[source build](../../README.md#try-the-pixel-archive-from-main) that includes
+Package weight and reload the client.
+For the same inputs as the root HTML **Package weight** panel, call
+`list_deck` with the project's absolute `path` and omit `tag` to include
+Runtime, Development, and Optional dependencies. This produces data without
+writing a Deck.
+
+1. Read `data.dependencies`. Count how many entries have `unpacked_size_bytes`
+   out of all direct dependencies. Count zero as known. Report the remaining
+   count as unavailable. If the tool fails, report the error instead.
+2. Sort known sizes largest first, breaking ties by exact package name in
+   ascending UTF-8 byte order. Report up to five names and their byte counts.
+   Use this one result. A separate `get_card` lookup can select a different version.
+3. If the user wants the HTML Deck, call `render_deck` with the same `path`.
+   Its `data.bytes` measures the HTML file. Filtering Cards in the saved Deck
+   leaves the ranking and coverage unchanged.
+
+Each size covers one published package at the npm version depdeck selected
+for the declared range. That version can differ from the lockfile's
+`resolved_version`. Avoid inferring dependency tree size, installed disk
+usage, bundle size, or potential savings from these values.
 
 ### Prompts to try
 

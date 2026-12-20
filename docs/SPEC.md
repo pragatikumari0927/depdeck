@@ -515,6 +515,24 @@ One self-contained HTML file. `html/template` only. No `template.HTML` / `templa
 
 Requires ADR-0006 and ADR-0026.
 
+### Package weight
+
+Include a static **Package weight** section only in ordinary root-only HTML
+Decks. It must work offline without JavaScript. Use the full Roster
+regardless of active filters. Exclude the ranking from Workspace Decks. Preserve Card order.
+
+- Show the number of known unpacked sizes out of all direct Dependencies
+  and the number unavailable. Distinguish an empty Roster from a nonempty
+  Roster with no reported sizes.
+- List up to five Dependencies with the largest known sizes. Sort by exact
+  `unpacked_size_bytes` descending, breaking ties by name in ascending
+  UTF-8 byte order. Show each name and size using the [Card size format](#stats).
+  Count and rank zero as known (`0 B`). Exclude unavailable sizes from the list.
+- Compare individual published packages only. Do not sum sizes or estimate
+  installation space. Use existing assessment data with no additional
+  requests, file writes, or dependencies. Keep CLI and MCP interfaces,
+  schemas, and assessment unchanged.
+
 ## Cache
 
 Root: `os.UserCacheDir()/depdeck/` unless overridden. One file per package: filename `sha256(source + ":" + name + ":" + ttl_class)`. Value JSON `{etag, status, fetched_at, body}`. Read encoded metadata entries up to 48 MiB and downloads entries up to 384 KiB. Oversized or malformed cache entries are misses.
