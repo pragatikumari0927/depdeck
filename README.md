@@ -85,6 +85,18 @@ A Card shows the declared version and dependency group, plus the weekly npm down
 
 A verified count of zero earns a Common seal. The Rarity Atlas counts the full Deck. The Runtime, Development, and Optional filters change which Cards you see. A failed lookup keeps the Card visible and adds an Archive Notice in the Pixel Archive.
 
+### Find a Card offline
+
+**Find by name** is available in Decks generated from this branch. Published
+v1.1.0 lacks this feature. Type part of the name shown on a Card and
+choose a group such as **Development**. For renamed Cargo crates, you can
+search by the alias or the original crate name.
+The summary still counts the whole Deck. Clear the text and select
+**All Cards** to see everything again.
+
+On a phone, tap the collapsed **Rarity Atlas** or **Cargo guide** below
+the summary to open it.
+
 ### Which packages are largest?
 
 After installing a [source build](#try-the-pixel-archive-from-main) that
@@ -105,6 +117,40 @@ version recorded in `package-lock.json`. Files bundled in the published
 package count. Separately installed dependencies do not. Check how you use
 a package and measure your build before deciding whether to remove it.
 This ranking cannot tell you the installed or bundled size of your app.
+
+## Read a Rust package offline
+
+With a build from this branch, run these commands in the folder containing
+`Cargo.toml`. The published v1.1.0 binary does not include Cargo support.
+
+```sh
+depdeck scan --ecosystem cargo
+depdeck scan --ecosystem cargo --json
+```
+
+Open `cargo-deck.html` to see Runtime, Development and Build counts across
+all targets. A crate used in two roles gets two Cards. Cargo Cards have no
+npm download rank. The default scan reads only the manifest.
+
+To give a Deck a title and compare direct crates already cached on this
+machine, run this in the project directory.
+
+```sh
+depdeck scan --ecosystem cargo --cargo-weights --project-label "My project"
+```
+
+The title is optional. The declared package name stays visible. Package
+weight ranks up to five crates by file contents and shows compressed
+archive size separately. An exact pin, matching Cargo.lock v4 entry and
+checksum-verified local public archive are required. Missing sizes stay
+unavailable. No downloads, extraction, transitive totals or disk estimates.
+
+For an MCP client, pass `{"path":".","ecosystem":"cargo"}` to `list_deck`
+or `render_deck`. Give an absolute project path if the client starts elsewhere.
+Omit npm filters and Flavor. Add `"cargo_weights":true` to either tool for
+local measurements. Only `render_deck` accepts `"project_label":"My project"`.
+The display label also works for npm. Rendering creates a new file and refuses to
+overwrite one. See the [Cargo contract](docs/SPEC.md#cargo-inventory).
 
 ## CLI examples
 

@@ -7,7 +7,7 @@ const test = require('node:test');
 const templatePath = path.join(__dirname, '..', 'pkg', 'render', 'templates', 'deck.html');
 const template = fs.readFileSync(templatePath, 'utf8');
 
-function createDeck(tags = ['dependencies', 'devDependencies', 'optionalDependencies']) {
+function createDeck(tags = ['dependencies', 'devDependencies', 'optionalDependencies'], crate) {
   const script = template.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, 'template has an inline filter script');
   const values = ['', 'dependencies', 'devDependencies', 'optionalDependencies'];
@@ -21,7 +21,12 @@ function createDeck(tags = ['dependencies', 'devDependencies', 'optionalDependen
     },
     setAttribute(name, next) { if (name === 'aria-pressed') this.pressed = next; },
   }));
-  const cards = tags.map((tag) => ({
+  const cards = tags.map((tag, index) => ({
+    querySelector(selector) {
+      if (selector === '.crate-name') return crate && {textContent: crate};
+      assert.equal(selector, '.name');
+      return { textContent: ['@demo/Core.js', 'core+test', 'other'][index] };
+    },
     tag,
     hidden: false,
     getAttribute(name) { return name === 'data-tag' ? this.tag : null; },
@@ -40,9 +45,15 @@ function createDeck(tags = ['dependencies', 'devDependencies', 'optionalDependen
     addEventListener(type, handler) { if (type === 'click') clickHandler = handler; },
     contains(button) { return buttons.includes(button); },
   };
+  let onInput;
+  const finder = {
+    value: '',
+    closest(selector) { assert.equal(selector, 'label'); return {hidden: true}; },
+    addEventListener(type, handler) { if (type === 'input') onInput = handler; },
+  };
   const document = {
     querySelector(selector) { return selector === '.filters' ? nav : null; },
-    getElementById(id) { return { 'view-count': count, 'filter-empty': empty }[id] ?? null; },
+    getElementById(id) { return { 'find': finder, 'view-count': count, 'filter-empty': empty }[id] ?? null; },
     querySelectorAll(selector) { return selector === '.card' ? cards : []; },
   };
   vm.runInNewContext(script, { document });
@@ -51,6 +62,10 @@ function createDeck(tags = ['dependencies', 'devDependencies', 'optionalDependen
     cards,
     count,
     empty,
+    find(value) {
+      finder.value = value;
+      onInput();
+    },
     click(value) {
       const button = buttons.find((item) => item.value === value);
       assert.ok(button, `filter button exists for ${value}`);
@@ -111,4 +126,31 @@ test('the live count updates only when the number of visible Cards changes', () 
   assert.deepEqual(deck.cards.map(card => card.hidden), [true, false, true]);
   deck.click('');
   assert.equal(deck.count.updates, 2);
+});
+
+test('finding a name and selecting a group intersect without changing the roster', () => {
+  const deck = createDeck();
+  deck.find('  CORE ');
+  assert.equal(deck.count.textContent, '2 of 3 in view');
+  deck.click('devDependencies');
+  assert.deepEqual(deck.cards.map(c => c.hidden), [true, false, true]);
+  deck.find('@demo/');
+  assert.equal(deck.empty.hidden, false);
+  deck.click('');
+  assert.deepEqual(deck.cards.map(c => c.hidden), [false, true, true]);
+  deck.find('+');
+  assert.deepEqual(deck.cards.map(c => c.hidden), [true, false, true]);
+  deck.click('dependencies');
+  deck.find('');
+  assert.deepEqual(deck.cards.map(c => c.hidden), [false, true, true]);
+});
+
+test('renamed Cargo dependencies match both visible names', () => {
+  const deck = createDeck(['normal'], 'serde_json');
+  deck.find('SERDE');
+  assert.equal(deck.count.textContent, '1 of 1 in view');
+  deck.find('core.js');
+  assert.equal(deck.count.textContent, '1 of 1 in view');
+  deck.find('other');
+  assert.equal(deck.count.textContent, '0 of 1 in view');
 });

@@ -6,6 +6,8 @@ The [Workspace Deck](#workspace-deck) adds a CLI-only opt-in to this contract.
 [GitHub enrichment](#github-enrichment-implementation-pending) is accepted
 for future implementation.
 
+[Cargo inventory](#cargo-inventory) is opt-in on both faces. The npm flow and defaults below apply unless Cargo is selected.
+
 ## Non-goals
 
 Current builds do not implement: [GitHub enrichment](#github-enrichment-implementation-pending); `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
@@ -18,11 +20,11 @@ Requires ADR-0002, ADR-0005, ADR-0007, ADR-0011, and DECISIONS.md v2 to change.
 |---------|----------------|
 | `pkg/types` | Shared Dependency, FetchError, Envelope, Check types |
 | `pkg/cache` | On-disk HTTP cache |
-| `pkg/parser` | Root `package.json` Roster and direct versions from supported `package-lock.json` formats |
+| `pkg/parser` | Root npm Roster, direct npm lockfile versions and explicit Cargo declarations |
 | `pkg/registry` | npm fetch, range selection, semaphore 8, cache-aware |
 | `pkg/stats` | Rarity, Chaos, Check flagging |
 | `pkg/flavor` | `rule` / `none`; `ai` is an error |
-| `pkg/render` | HTML bytes from Dependencies |
+| `pkg/render` | HTML bytes from npm assessments or Cargo declarations |
 | `internal/pipeline` | parse → fetch → stats → flavor |
 | `internal/cli` | `scan`, `check`, `doctor`, flags, exit codes |
 | `internal/mcp` | `list_deck`, `get_card`, `check_deck`, `render_deck` |
@@ -82,7 +84,7 @@ Successful CLI `--json` and MCP results:
 
 | `tool` (CLI) | `tool` (MCP) | `data` |
 |--------------|--------------|--------|
-| `scan` | `list_deck` | `{ "dependencies": [ Dependency, ... ] }` |
+| `scan` | `list_deck` | npm `{ "dependencies": [ Dependency, ... ] }` or [Cargo inventory](#cargo-inventory) |
 | `check` | `check_deck` | `{ "pass", "flagged", "reason", "policy", "dependencies" }` |
 | (none) | `get_card` | one standalone Card, without project-only fields |
 | (none) | `render_deck` | `{ "output", "cards", "bytes" }` for a generated HTML Deck |
@@ -97,7 +99,9 @@ Requires ADR-0008 to change.
 
 Commands: `scan [path]`, `check [path]`, `doctor`, and `mcp`. Path is optional for `scan` and `check`. Without it, use the current directory and read its `package.json`. A supplied path can name `package.json` or its directory. A missing or invalid manifest returns exit `2`. `doctor` reports the embedded Go runtime, compares the running executable with the `depdeck` command on the process's PATH, and checks the cache directory. These local diagnostics are advisory. They do not contact npm, write files, create the cache directory, or change permissions. Windows ACL permissions are not inspected. `depdeck --version` and `depdeck version` print the build version. `depdeck mcp` starts the stdio MCP server and takes no arguments.
 
-Flags for `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache`. `scan` also accepts `--out` (default `deck.html` next to that `package.json`; `-` writes HTML to stdout).
+Scan accepts `--ecosystem npm` (default) or [`--ecosystem cargo`](#cargo-inventory).
+
+Flags for npm `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache`. `scan` also accepts `--out` (default `deck.html` next to that `package.json`; `-` writes HTML to stdout).
 
 - `--json`: envelope on stdout; no HTML file.
 - Default `scan`: write HTML; one line on stderr `Wrote <path> (N cards)`, where `<path>` is the output file.
@@ -114,10 +118,10 @@ Requires ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0019, ADR-0021.
 
 Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK pinned in [go.mod](../go.mod) and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.11` per ADR-0023.
 
-- `list_deck`: `{ path, tag?, flavor? }`
+- `list_deck`: `{ path, tag?, flavor?, ecosystem?, cargo_weights? }`
 - `get_card`: `{ name, flavor? }` — npm only; no Roster path
 - `check_deck`: `{ path }`
-- `render_deck`: `{ path, out?, flavor? }` — writes the canonical HTML Deck to a new `.html` file under the project; `out` defaults to `deck.html` and existing files are never overwritten.
+- `render_deck`: `{ path, out?, flavor?, ecosystem?, cargo_weights?, project_label? }` — writes the canonical HTML Deck to a new `.html` file under the project; `out` defaults to `deck.html` for npm or `cargo-deck.html` for Cargo and existing files are never overwritten.
 
 The CLI and MCP use the same pipeline. MCP project paths follow the caller's working directory. Standalone Card responses omit `version`, `tag`, and `resolved_version`.
 
@@ -125,12 +129,12 @@ The CLI and MCP use the same pipeline. MCP project paths follow the caller's wor
 
 Descriptions:
 
-- `list_deck`: List assessment data for direct dependencies in a project's root package.json. Use path for the project directory or manifest, tag to select one dependency group, and flavor to choose rule or none. Results include Fetch errors when npm data is unavailable.
+- `list_deck`: List direct dependencies in a root package.json by default. Use tag for one npm group and flavor for rule or none. Results include npm Fetch errors. For offline Cargo.toml declarations across all targets, set ecosystem to cargo and omit tag and flavor. Set cargo_weights to true to verify exact direct pins and measure cached public crates without downloading.
 - `get_card`: Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error.
 - `check_deck`: Evaluate direct dependencies against the default publish-age and license-declaration policy. Returns the verdict, policy, flagged dependencies, and assessed dependencies with any Fetch errors. Chaos reflects publish age, and Rarity reflects weekly downloads. Use a vulnerability scanner for security findings.
-- `render_deck`: Create a self-contained Pixel Archive HTML Deck from a project's direct dependencies using depdeck's canonical renderer. Use when the user wants the visual Deck, rather than recreating HTML from assessment data. This may contact npm. Writes a new .html file under the project directory and never overwrites an existing file; out is an optional relative path and defaults to deck.html. Returns the relative output path, Card count, and byte size.
+- `render_deck`: Create a self-contained Pixel Archive HTML Deck in the project. npm is the default and may contact npm. Use project_label for an optional display title. For offline Cargo.toml declarations, set ecosystem to cargo and omit flavor. Set cargo_weights to true to measure verified local public crates. Use out for a new relative .html file. Defaults to deck.html for npm or cargo-deck.html for Cargo. Never overwrites a file. Returns relative path, Card count and byte size.
 
-Requires ADR-0007, ADR-0003, ADR-0005, ADR-0021, ADR-0025.
+Requires ADR-0007, ADR-0003, ADR-0005, ADR-0021, ADR-0025 and ADR-0038.
 
 ## Check policy
 
@@ -152,6 +156,97 @@ Requires ADR-0010, ADR-0003.
 Reads the root `package.json` and, when available, the adjacent root `package-lock.json`. Rejects manifest files larger than 4 MiB. Reads at most 64 MiB of lockfile data. Ordinary Scan, Check, and MCP ignore `workspaces` and nested manifests. The parser emits directs from `dependencies`, `devDependencies`, `optionalDependencies`, in Tag order and sorted by name within each Tag. Skips `peerDependencies` and `bundledDependencies`. Duplicate name: first Tag in order `dependencies`, `devDependencies`, `optionalDependencies`. Supports npm package-lock formats 1, 2, and 3; other formats and lockfile errors leave `resolved_version` empty and do not prevent parsing the manifest. Only exact root entries for manifest dependencies can populate `resolved_version`; nested/transitive entries never add Cards or set a direct version. `version` is always the declared string. See [ADR-0027](adr/0027-direct-lockfile-version-enrichment.md).
 
 Requires ADR-0002, ADR-0011.
+
+## Cargo inventory
+
+[ADR-0038](adr/0038-offline-cargo-inventory.md) extends the npm defaults
+only for explicit Cargo requests. The default reads **declarations only**.
+
+- CLI `scan --ecosystem cargo [--cargo-weights] [--json | --out FILE] [path]`. Use a directory
+  or its Cargo.toml. The default is the current directory. Write
+  `cargo-deck.html` beside Cargo.toml unless given a .html destination or
+  `-` for stdout. Keep the Scan streams, success line and atomic replacement
+  checks. Protect both ecosystems' manifests and adjacent lockfiles, including
+  aliases. Reject explicit --workspaces, --flavor and --no-cache.
+- MCP list_deck and render_deck accept the same optional ecosystem enum
+  (npm, cargo). Require path. For Cargo omit tag and flavor. Keep exclusive,
+  confined MCP creation and the existing render result (schema 1.1,
+  output, cards, bytes). Check and get_card remain npm-only.
+- Parse one local package, never a virtual workspace. Do not search parents
+  or descend into members. Read only regular Cargo.toml files up to 4 MiB.
+  Limit each projected text field to 1,024 UTF-8 bytes and reject control
+  characters. Never initialize npm, contact registries, follow declared
+  sources or execute project code. Only explicit weight requests may read
+  the adjacent lockfile and local public archive cache. Reject invalid TOML, duplicate keys,
+  malformed dependency shapes and more than 256 declarations. Invalid input
+  or failed output returns CLI 2 or MCP failure. Empty inventory succeeds.
+- At the package root and under targets, editions 2015 (also the default),
+  2018 and 2021 accept `dev_dependencies` and `build_dependencies`. The
+  hyphenated table takes precedence in the same scope. Reject underscore
+  spellings for 2024 or when the edition cannot be established locally.
+- Allow at most one string selector (`branch`, `tag` or `rev`) and only on
+  a Git dependency. Reject `:`, `/`, `\` and `@` in decoded package names,
+  dependency keys, renamed crate names, package versions and dependency
+  requirements. Do not echo rejected values or evaluate ranges.
+- Emit one Card per declaration, sorted by normal, dev, build, then target
+  (unconditional first) and local name in ascending UTF-8 order. Include
+  target-specific tables independent of host and optionality. No activation,
+  semantic range evaluation, version selection or claim of installation.
+- CLI scan and MCP list_deck retain their tool names and envelope. Cargo
+  data uses schema 1.6 with ecosystem "cargo", package {name, version?},
+  lock_status "not_read", weights_requested false and declarations (empty
+  array when none). Each entry contains name (local), package (declared
+  package or local name), role, target? (selector), requirement? (verbatim),
+  optional? (omit if inherited and unspecified), source_kind (registry, path,
+  git, alternate_registry or workspace), pin_status "not_assessed" and
+  size_status "not_requested". Do not expose paths, URLs or credentials.
+- Render the same offline HTML through both faces, up to 2 MiB before any
+  output. Filter by role and show target scope, source and optionality.
+  The Cargo Atlas counts all declarations by role. Display normal as Runtime,
+  dev as Development and build as Build. Optionality and target are separate.
+  Keep totals fixed when filtering. Do not apply npm Tags, Rarity, Flavor,
+  Chaos or policy verdicts to crates. Existing npm schemas stay unchanged.
+
+### Optional direct crate measurements
+
+- Only CLI Cargo Scan with `--cargo-weights` and Cargo list_deck or render_deck
+  with `cargo_weights: true` opt in. Reject true for npm. Keep schema 1.6
+  for Cargo inventory. Set weights_requested true. Set lock_status to
+  `read` for a supported lock with a matching root, otherwise `unavailable`.
+- Read only an adjacent regular Cargo.lock v4 up to 4 MiB and 16,384
+  packages. Require a unique source-free root matching the package name
+  and version. Match a direct edge by package name (including renames),
+  exact stable `=M.m.p`, unambiguous lock identity, canonical public
+  crates.io source and a 64-digit hexadecimal SHA-256. Reject ambiguous
+  names, duplicates, ranges and unverifiable pins. Use only ASCII public
+  crate names of 1–64 letters, digits, underscores or hyphens for lookup.
+- A matched declaration has pin_status `matched` and locked_version.
+  Otherwise pin_status is `unavailable` and locked_version is absent.
+  A verified archive adds size_status `verified` and
+  `size: {archive_bytes, content_bytes}` (nonnegative integers). Measure
+  compressed .crate bytes and uncompressed regular file contents separately.
+  Missing, corrupt, over-budget or unsupported evidence gives size_status
+  `unavailable` with no size object. Preserve measured zero. These are
+  local consistency checks against project-supplied checksums.
+- Use local public cache files under absolute CARGO_HOME (default .cargo
+  in the user home) only. No downloads or extraction. Verify before
+  decompression. Limit each compressed file to 16 MiB and its expanded
+  tar stream to 128 MiB and 16,384 entries. Share 64 MiB compressed and
+  256 MiB expanded budgets per request in declaration order. At most two
+  measurements run concurrently per process. Reject unsafe archives.
+- Rank up to five distinct measured package/version pairs across all
+  declarations by content bytes descending, then package and version in
+  UTF-8 order. Show compressed sizes separately. Preserve every Card and
+  report coverage. No transitive, installed or compiled size is inferred.
+
+## HTML project label
+
+`scan --project-label TEXT` (HTML only, including npm workspaces) and
+`render_deck` input `project_label` set the escaped display title. Use 1–256
+UTF-8 bytes, no control characters or blank labels. Do not infer labels
+from local paths. Preserve the Cargo package name and version separately.
+Without a label retain the original heading. Never use labels in assessments,
+cache keys, lookups, policy, filenames or structured results.
 
 ## Workspace Deck
 
@@ -513,12 +608,18 @@ Requires ADR-0005.
 
 One self-contained HTML file. `html/template` only. No `template.HTML` / `template.JS` on fetched strings. Filter `<script>` is a static template string. Same Dependency slice (stable sort by `name`) → identical bytes. No timestamps or random IDs. Default path: `deck.html` next to scanned `package.json`. Target under 150 KB uncompressed for 47 Cards. No `depdeck serve`. Card artwork uses a small exact-name catalog of reviewed local SVG symbols and a deterministic, original pixel-art fallback; artwork is decorative, independent of Rarity, and never selected by keyword. No runtime asset requests.
 
+The local **Find by name** field matches a trimmed, case-insensitive literal
+substring of a Card name, including either name on a renamed Cargo crate.
+Apply it together with the selected group across all sections. Keep the
+original order, Atlas counts and weight ranking. Filtering never contacts a
+service or changes assessment data.
+
 Requires ADR-0006 and ADR-0026.
 
 ### Package weight
 
-Include a static **Package weight** section only in ordinary root-only HTML
-Decks. It must work offline without JavaScript. Use the full Roster
+For npm, include a static **Package weight** section only in ordinary
+root-only HTML Decks. It must work offline without JavaScript. Use the full Roster
 regardless of active filters. Exclude the ranking from Workspace Decks. Preserve Card order.
 
 - Show the number of known unpacked sizes out of all direct Dependencies

@@ -40,10 +40,10 @@ func TestSDKToolsAndStandaloneCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDescriptions := map[string]string{
-		"list_deck":   "List assessment data for direct dependencies in a project's root package.json. Use path for the project directory or manifest, tag to select one dependency group, and flavor to choose rule or none. Results include Fetch errors when npm data is unavailable.",
+		"list_deck":   "List direct dependencies in a root package.json by default. Use tag for one npm group and flavor for rule or none. Results include npm Fetch errors. For offline Cargo.toml declarations across all targets, set ecosystem to cargo and omit tag and flavor. Set cargo_weights to true to verify exact direct pins and measure cached public crates without downloading.",
 		"get_card":    "Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error.",
 		"check_deck":  "Evaluate direct dependencies against the default publish-age and license-declaration policy. Returns the verdict, policy, flagged dependencies, and assessed dependencies with any Fetch errors. Chaos reflects publish age, and Rarity reflects weekly downloads. Use a vulnerability scanner for security findings.",
-		"render_deck": "Create a self-contained Pixel Archive HTML Deck from a project's direct dependencies using depdeck's canonical renderer. Use when the user wants the visual Deck, rather than recreating HTML from assessment data. This may contact npm. Writes a new .html file under the project directory and never overwrites an existing file; out is an optional relative path and defaults to deck.html. Returns the relative output path, Card count, and byte size.",
+		"render_deck": "Create a self-contained Pixel Archive HTML Deck in the project. npm is the default and may contact npm. Use project_label for an optional display title. For offline Cargo.toml declarations, set ecosystem to cargo and omit flavor. Set cargo_weights to true to measure verified local public crates. Use out for a new relative .html file. Defaults to deck.html for npm or cargo-deck.html for Cargo. Never overwrites a file. Returns relative path, Card count and byte size.",
 	}
 	if len(listed.Tools) != len(wantDescriptions) {
 		t.Fatalf("tools = %+v", listed.Tools)
@@ -65,11 +65,11 @@ func TestSDKToolsAndStandaloneCard(t *testing.T) {
 			if err := json.Unmarshal(encoded, &schema); err != nil {
 				t.Fatal(err)
 			}
-			if len(schema.Properties) != 3 || len(schema.Required) != 1 || schema.Required[0] != "path" ||
+			if len(schema.Properties) != 6 || len(schema.Required) != 1 || schema.Required[0] != "path" ||
 				schema.AdditionalProperties == nil || *schema.AdditionalProperties {
 				t.Errorf("render_deck schema = %s", encoded)
 			}
-			for _, property := range []string{"path", "out", "flavor"} {
+			for _, property := range []string{"path", "out", "flavor", "ecosystem", "cargo_weights", "project_label"} {
 				if _, ok := schema.Properties[property]; !ok {
 					t.Errorf("render_deck schema omits %q: %s", property, encoded)
 				}

@@ -164,6 +164,7 @@ func TestReleaseBinaryOffline(t *testing.T) {
 		cmd.Env = append(cmd.Environ(), env...)
 		return cmd
 	}
+	t.Run("cargo", func(t *testing.T) { testCargoProcess(t, command) })
 	t.Run("cli", func(t *testing.T) {
 		testManifestOutputGuard(t, command, project)
 		cases := []struct {

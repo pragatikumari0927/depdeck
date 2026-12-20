@@ -51,6 +51,10 @@ See the [changelog](../CHANGELOG.md),
 
 ## Unreleased
 
+[Cargo inventory](SPEC.md#cargo-inventory) reads one package's direct
+declarations offline through Scan, list_deck and render_deck. Explicit weight requests use
+Cargo.lock and verified local public archives. No Cargo ranking by popularity.
+
 [ADR-0028](adr/0028-npm-unpacked-package-size.md) adds the unpacked size
 of the assessed npm package when available. The root Deck compares up to
 five direct packages in [Package weight](SPEC.md#package-weight).

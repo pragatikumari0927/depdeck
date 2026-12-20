@@ -11,7 +11,11 @@ var BuildVersion = "dev"
 
 // Wrap makes the common CLI and MCP JSON envelope.
 func Wrap(tool string, data any, now time.Time) Envelope {
-	return Envelope{SchemaVersion: SchemaVersion, GeneratedAt: now.UTC().Format(time.RFC3339), GeneratedBy: "depdeck " + BuildVersion, Tool: tool, Data: data}
+	schema := SchemaVersion
+	if _, ok := data.(CargoInventory); ok {
+		schema = "1.6"
+	}
+	return Envelope{SchemaVersion: schema, GeneratedAt: now.UTC().Format(time.RFC3339), GeneratedBy: "depdeck " + BuildVersion, Tool: tool, Data: data}
 }
 
 // Tag identifies the package.json section that lists a dependency.

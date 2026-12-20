@@ -285,6 +285,33 @@ async function checkBrowser(grouped, rootNameStyle) {
     assert.equal(await evaluate('getComputedStyle(document.documentElement).scrollBehavior'), 'auto');
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".filters [aria-pressed=true]")).borderStyle'), 'double',
       'forced colors distinguish the selected filter');
+    // A resize alone misses the phone layout chosen when the file first opens.
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await send('Page.reload');
+    for (let attempt = 0; attempt < 120; attempt++) {
+      if (await evaluate('document.readyState === "complete" && document.querySelector(".reference")?.open === false')) break;
+      await delay(50);
+    }
+    assert.equal(await evaluate('document.querySelector(".reference")?.open'), false, 'phone starts with reference panels folded');
+    assert.ok(await evaluate('document.querySelector(".summary").offsetHeight > 0'), 'collection counts remain visible');
+    await evaluate('document.querySelector(".collection-jump").focus()');
+    for (const [key, code, windowsVirtualKeyCode] of [['Tab', 'Tab', 9], [' ', 'Space', 32]]) {
+      for (const type of ['keyDown', 'keyUp']) {
+        await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+      }
+    }
+    assert.ok(await evaluate('document.activeElement.matches(".reference summary:focus-visible")'), 'keyboard focus reaches the reference panels');
+    assert.ok(await evaluate('document.querySelector(".atlas-row").checkVisibility()'), 'Space reveals the Rarity Atlas');
+    await checkWeight('after opening the phone reference panels');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await evaluate('document.activeElement.matches(".reference summary") && document.activeElement.checkVisibility()'),
+      'resizing preserves the focused guide control');
+    const finder = 'document.getElementById("find")';
+    assert.ok(await evaluate(finder + '?.labels.length'), 'finder has a visible label');
+    await evaluate(finder + '.focus()');
+    await send('Input.insertText', { text: '<SCRIPT>' });
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".card:not([hidden]) .name")].map(n => n.textContent)'),
+      [hostile.name], 'search treats markup as literal text');
     const external = requests.filter(url => url !== deckURL && !url.startsWith('data:'));
     const failedExternal = failedRequests.filter(url => url && /^https?:/i.test(url));
     assert.deepEqual(external, [], 'Deck attempted to load resources outside the HTML file');

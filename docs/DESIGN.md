@@ -1,8 +1,9 @@
 # DESIGN — depdeck Card and Deck tokens
 
-Token file for Card and Deck faces. Template applies values. Thresholds: ADR-0009. HTML bytes: ADR-0006. Flavor modes: ADR-0005. Vocabulary: CONTEXT.md. Contract fields: SPEC.md Core types.
-
-The first sections record the v1 baseline. The Pixel Archive section records the new HTML design system and its rollout.
+For current HTML guidance, see [Pixel Archive](#pixel-archive-v2--pixel-utility-pop)
+and the [shared template](../pkg/render/templates/deck.html). The sections
+from Card anatomy through Flavor voice preserve the npm v1 baseline. See
+[CONTEXT](CONTEXT.md) for terms and [SPEC](SPEC.md) for the contract.
 
 ## Card anatomy
 
@@ -66,9 +67,10 @@ Flavor is a deterministic caption of that Card’s own fields; it invents no mai
 
 ## Pixel Archive v2 — Pixel Utility Pop
 
-The HTML Deck uses an aligned Swiss grid, pixel-game emblems, and beveled
-Windows 95/98 controls. The generated Deck includes a title bar, collection
-summary, Rarity Atlas, Tag controls, and a status area.
+npm and Cargo share one offline HTML design with a Swiss grid, pixel
+emblems and beveled Windows 95/98 controls. An optional project label titles the Deck.
+Keep the declared Cargo package name and version, when available, visible
+even with a custom title.
 
 ### Typography, grid, and chrome
 
@@ -84,8 +86,17 @@ summary, Rarity Atlas, Tag controls, and a status area.
   `--archive-line` (#6A83A4), `--archive-ink` (#F1F5FB), and
   `--archive-muted` (#B9CADF) for the window and its panels. Use a compact
   title bar and square, beveled controls. Give buttons visible default, hover,
-  pressed, and keyboard-focus states. Use `aria-pressed` for the active Tag
-  filter. Window decoration stays non-interactive.
+  pressed, and keyboard-focus states. Use `aria-pressed` for the active group
+  button. Window decoration stays non-interactive.
+
+### Card identity and artwork
+
+Place the full name heading above the 2:1 illustration in a square-cornered
+frame. Keep names and version requirements readable at full length. Use
+decorative, locally embedded artwork on a shared geometric backdrop. Reserve
+reviewed logos for exact npm package names. Generate a deterministic pixel
+motif for other names, using a separate namespace for Cargo crates. See
+[ADR-0026](adr/0026-offline-package-artwork.md) for provenance and licensing.
 
 ### Rarity and Cards
 
@@ -97,54 +108,72 @@ summary, Rarity Atlas, Tag controls, and a status area.
 | Common | `--rarity-common` | #D9E5F2 | Slate pixel shield |
 | Unknown | `--rarity-unknown` | #FFD8B4 | Peach question mark with a detached pixel |
 
-Define each original seal once as inline SVG and reuse it on Cards and in the
-Atlas. Use the seal, a text label, and a colored leading border together. The
-Atlas shows each seal, name, count, threshold, and a short explanation. It
-includes zero counts and describes the full Deck while any Tag filter is active.
-Use the weekly download cutoffs in [ADR-0009](adr/0009-rarity-thresholds.md). Known zero belongs to Common.
-Unknown is an HTML label for a Card with no verified rank.
+For npm, reuse each inline SVG seal on the Card and in the Rarity Atlas.
+Keep the seal separate from the illustration. Pair each seal with its text
+label and show the count, threshold and explanation in the Atlas. Include
+zero counts. Under [ADR-0009](adr/0009-rarity-thresholds.md), known zero
+belongs to Common. Unknown means the Card has no verified rank.
 
-Use a square Card frame, a consistent neutral face, and a tier accent on the
-heading. The illustration area uses a package-identity emblem on a shared
-geometric backdrop at a 2:1 aspect ratio. Keep the rarity seal separate from
-the illustration. Keep package names and declared versions readable at full
-length. Exact-name artwork is locally bundled and decorative; unmatched names
-use a deterministic original pixel motif. Catalog entries require provenance
-and licensing review. See [ADR-0006](adr/0006-self-contained-deck-html.md) and
-[ADR-0026](adr/0026-offline-package-artwork.md).
+### Cargo Atlas and Cards
+
+Count declarations across all targets. Pair each role label with the same
+shape in the Atlas and on Cards so readers can distinguish roles without
+color. Use a triangle for Runtime, a diamond for Development and a square
+for Build. Show the local declaration name as the heading and list the crate
+separately for aliases. Keep target, source and optionality distinct from
+role. Cargo Cards omit npm Rarity, Chaos and Flavor. See
+[ADR-0038](adr/0038-offline-cargo-inventory.md).
 
 ### Field Journal and Archive Notices
 
-Use a quiet inset panel for the Field Journal. Separate playful Flavor from a
-two short notes drawn from assessed fields. The first links weekly downloads
-with the seal. The second records the dependency group, publish date and
-recency at assessment, and license. Give missing facts plain labels. In
-`--flavor none`, keep these notes and omit Flavor and Special Move. Use a bordered Archive Notice with a square caution emblem, a heading,
-a plain-language explanation, and a next step where useful. Treat each distinct
-message as a static, named note. Map the five fetch kinds and a neutral fallback
-to fixed copy. Keep structured errors on the CLI and MCP Faces. Avoid treating unavailable data as zero or implying that Rarity,
-Chaos, or license availability measures security.
+On assessed npm Cards, use a quiet inset panel for the Field Journal.
+Keep Flavor separate from two notes. The first links weekly downloads to
+the seal. The second covers the dependency group, publish date, recency
+at assessment and license. Give missing facts plain labels. With
+`--flavor none`, keep the notes and omit Flavor and Special Move.
+
+Use a bordered Archive Notice with a square caution emblem, heading,
+plain-language explanation and a next step where useful. Give each distinct
+message a static, named note. Map the five fetch kinds and a neutral fallback
+to fixed copy. Keep structured errors on the CLI and MCP Faces. Avoid treating
+unavailable data as zero or implying that Rarity, Chaos or license availability
+measures security.
+
+### Finding Cards
+
+Label the local search field **Find by name**. Trim the query and match it as
+a case-insensitive literal substring of the visible Card name. For a
+renamed Cargo crate, match both the alias and the declared crate name.
+Combine the match with
+the selected npm Tag or Cargo role across the entire Deck, including all
+workspace sections. Clearing the field keeps the group. **All Cards** keeps
+the query. Update the visible count and distinguish no matches from an empty
+Deck. Keep Card order, Atlas totals and package weight rankings fixed.
 
 ### Responsive and accessible behavior
 
 - At 320–639 px, use one Card column and stack the Atlas above the Deck.
-  Allow the filter controls to wrap. From 640–1023 px, keep the Atlas above a
+  Keep counts visible and initially fold the reference panels when JavaScript
+  is enabled. Allow the controls to wrap. At 640–1023 px, use an Atlas above a
   two-column Deck. From 1024 px, use an Atlas sidebar and a Deck grid that
   uses two Card columns through 1279 px and three from 1280 px.
 - Use a named Atlas section, visible text labels, and decorative SVGs hidden
-  from assistive technology. Keep controls keyboard-operable and use a visible
-  focus outline. Announce the filtered Card count with a polite live region.
+  from assistive technology. Make the reference toggle, navigation links,
+  search field and group buttons keyboard-operable with visible focus.
+  Announce visible count changes with a polite live region.
   Check text contrast at 4.5:1 and essential control boundaries and focus
   indicators at 3:1. Keep transitions and scrolling effects off.
-- Keep one deterministic HTML file under 150,000 uncompressed bytes for a
-  populated 47-Card fixture. Embed CSS, the five seals, and static JavaScript
-  once. Use local fonts and zero external asset requests. Use document
-  scrolling and keep every Card available. Measure large-Deck layout before
-  adding rendering optimizations. No external UI framework or added dependency.
+- Keep one deterministic HTML file with local fonts, embedded CSS, reusable
+  SVG symbols and static JavaScript. Make zero external asset requests and
+  keep all Cards readable without JavaScript. Use document scrolling.
+  Measure large Decks before optimizing. Avoid new UI dependencies.
+  The ordinary 47-Card npm fixture must stay under 150,000 uncompressed
+  bytes ([ADR-0006](adr/0006-self-contained-deck-html.md)). See the
+  [SPEC](SPEC.md) for Workspace and Cargo limits.
 
 ### File-level plan
 
-This Pixel Archive rollout is complete on `main`. The historical steps were:
+The original npm Pixel Archive rollout on `main` followed these steps.
 
 1. `pkg/render/render.go` builds the renderer-only view and full-Deck counts
    from assessed dependencies. `pkg/render/templates/deck.html` defines the

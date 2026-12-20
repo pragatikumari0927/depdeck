@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
@@ -57,7 +59,11 @@ func (c deckCard) PackageSize() string {
 	if c.UnpackedSizeBytes == nil {
 		return "Unavailable"
 	}
-	size := float64(*c.UnpackedSizeBytes)
+	return formatSize(*c.UnpackedSizeBytes)
+}
+
+func formatSize(n int64) string {
+	size := float64(n)
 	units := [...]string{"B", "KiB", "MiB", "GiB", "TiB", "PiB"}
 	i := 0
 	for size >= 1024 && i < len(units)-1 {
@@ -74,13 +80,22 @@ type sectionView struct {
 	Cards []deckCard
 }
 
+// Options contains presentation fields only.
+type Options struct{ ProjectLabel string }
+
+// ValidLabel bounds untrusted display text. No label is inferred from a path.
+func ValidLabel(s string) bool {
+	return len(s) <= 256 && utf8.ValidString(s) && strings.TrimSpace(s) != "" && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
 type deckView struct {
+	ProjectLabel   string
+	Cargo          *cargoView
 	WorkspaceTitle string
 	Sections       []sectionView
 	Cards          []deckCard
 	ArtworkSymbols []artworkSymbol
 	Atlas          [len(rarityTiers)]atlasRow
-	Legendary      int
 	Unknown        int
 	TagCount       int
 	Weight         packageWeight
@@ -158,7 +173,13 @@ func rankPackages(cards []deckCard) packageWeight {
 
 // Render writes deterministic, escaped Deck HTML to w.
 func Render(deps []types.Dependency, w io.Writer) error {
+	return Options{}.Render(deps, w)
+}
+
+// Render writes a root npm Deck with an optional display label.
+func (opt Options) Render(deps []types.Dependency, w io.Writer) error {
 	deck := newDeckBuilder()
+	deck.view.ProjectLabel = opt.ProjectLabel
 	deck.view.Cards = make([]deckCard, 0, len(deps))
 	deck.addCards(cardEntries(deps), false)
 	deck.view.Weight = rankPackages(deck.view.Cards)
@@ -167,7 +188,13 @@ func Render(deps []types.Dependency, w io.Writer) error {
 
 // Workspace writes one Deck with an ordered section per workspace roster.
 func Workspace(data types.WorkspaceDeckData, w io.Writer) error {
+	return Options{}.Workspace(data, w)
+}
+
+// Workspace writes a workspace Deck with an optional display label.
+func (opt Options) Workspace(data types.WorkspaceDeckData, w io.Writer) error {
 	deck := newDeckBuilder()
+	deck.view.ProjectLabel = opt.ProjectLabel
 	deck.view.WorkspaceTitle = "npm Workspace Deck"
 	for i, section := range data.Workspaces {
 		if section.Path == "." && section.Name != "" {
@@ -235,20 +262,21 @@ func (d *deckBuilder) addCards(entries []cardEntry, grouped bool) {
 		card.ArtworkID = art.ID
 		card.ArtworkKind = art.Kind
 		card.ArtworkViewBox = symbol.ViewBox
-		if _, exists := d.seenArtwork[symbol.ID]; !exists {
-			d.seenArtwork[symbol.ID] = struct{}{}
-			d.view.ArtworkSymbols = append(d.view.ArtworkSymbols, symbol)
-		}
+		d.includeArtwork(symbol)
 		d.view.Cards = append(d.view.Cards, card)
 		if card.TagLabel != "" {
 			d.tags[dep.Tag] = struct{}{}
 		}
-		switch card.Tier.Label {
-		case string(types.RarityLegendary):
-			d.view.Legendary++
-		case "Unknown":
+		if card.Tier.Label == "Unknown" {
 			d.view.Unknown++
 		}
 	}
 	d.view.TagCount = len(d.tags)
+}
+
+func (d *deckBuilder) includeArtwork(symbol artworkSymbol) {
+	if _, exists := d.seenArtwork[symbol.ID]; !exists {
+		d.seenArtwork[symbol.ID] = struct{}{}
+		d.view.ArtworkSymbols = append(d.view.ArtworkSymbols, symbol)
+	}
 }

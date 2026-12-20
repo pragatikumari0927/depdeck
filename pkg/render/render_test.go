@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"testing"
 
@@ -18,6 +19,26 @@ func render(t *testing.T, deps []types.Dependency) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+func TestDeckUsesReadmeLogo(t *testing.T) {
+	logo, err := os.ReadFile("../../docs/assets/depdeck-logo.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := regexp.MustCompile(`<path [^>]+/>`)
+	want := paths.FindAll(logo, -1)
+	cargo, err := Cargo(types.CargoInventory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, page := range map[string][]byte{"npm": render(t, nil), "cargo": cargo} {
+		mark := regexp.MustCompile(`(?s)<svg class="brand-mark"[^>]*>.*?</svg>`).Find(page)
+		if !bytes.Contains(mark, []byte(`viewBox="0 0 128 128"`)) || len(want) == 0 ||
+			!bytes.Equal(bytes.Join(paths.FindAll(mark, -1), nil), bytes.Join(want, nil)) {
+			t.Errorf("%s masthead does not match the README logo", name)
+		}
+	}
 }
 
 func TestDeterminismSame(t *testing.T) {
@@ -453,9 +474,13 @@ func TestRarityAtlas(t *testing.T) {
 			if bytes.Count(atlas, []byte(`class="atlas-row"`)) != len(fixtures) {
 				t.Fatal("expected five Atlas rows")
 			}
+			summary := regexp.MustCompile(`(?s)<dl class="summary">.*?</dl>`).Find(out)
 			lastRow := -1
 			for i, want := range fixtures {
 				count := tc.counts[i]
+				if !bytes.Contains(summary, []byte(fmt.Sprintf("<dt>%s</dt><dd>%d</dd>", want.name, count))) {
+					t.Errorf("summary missing %s count %d", want.name, count)
+				}
 				row := regexp.MustCompile(`(?s)<li class="atlas-row" data-rarity="` + want.name + `">.*?</li>`).Find(atlas)
 				index := bytes.Index(atlas, row)
 				if len(row) == 0 || index <= lastRow {

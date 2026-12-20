@@ -32,6 +32,7 @@ const usage = `Usage:
 
 If you omit path, depdeck reads package.json in the current directory.
 Try depdeck scan to build your first Deck.
+For offline Rust declarations, use depdeck scan --ecosystem cargo.
 Run depdeck scan --help or depdeck check --help for flags.
 `
 
@@ -74,13 +75,22 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		_, _ = fmt.Fprintf(fs.Output(), "Usage: depdeck %s [flags] [path]\n", command)
-		_, _ = fmt.Fprintln(fs.Output(), "Use a project directory or the path to package.json. Put flags before the path.")
+		if command == "scan" {
+			_, _ = fmt.Fprintln(fs.Output(), "Use a project directory, package.json or Cargo.toml with --ecosystem cargo. Put flags before the path.")
+		} else {
+			_, _ = fmt.Fprintln(fs.Output(), "Use a project directory or the path to package.json. Put flags before the path.")
+		}
 		fs.PrintDefaults()
 	}
 	jsonHelp := "Write assessment JSON to standard output."
 	var output *string
 	var workspaces *bool
+	var ecosystem, label string
+	var weights bool
 	if command == "scan" {
+		fs.BoolVar(&weights, "cargo-weights", false, "Measure exact Cargo pins using Cargo.lock and verified local public archives. Never download.")
+		fs.StringVar(&label, "project-label", "", "Set a display title for HTML output only.")
+		fs.StringVar(&ecosystem, "ecosystem", "npm", "Read npm (package.json) or offline cargo declarations (Cargo.toml, default output cargo-deck.html).")
 		jsonHelp += " This mode skips the HTML Deck."
 		output = fs.String("out", "", "Write the Deck to this file. The default is deck.html beside package.json. Use - for standard output.")
 		workspaces = fs.Bool("workspaces", false, "Scan declared npm workspace members and write workspace-deck.html by default.")
@@ -95,9 +105,30 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		return 2
 	}
 	if fs.NArg() > 1 {
+		if ecosystem == "cargo" {
+			_, _ = fmt.Fprintln(stderr, "Use one package directory or Cargo.toml path. Put flags before the path.")
+			return 2
+		}
 		_, _ = fmt.Fprintln(stderr, "Use one project directory or package.json path. Put flags before the path.")
 		return 2
 	}
+	if command == "scan" {
+		var badLabel bool
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "project-label" && (*jsonMode || !render.ValidLabel(label)) {
+				badLabel = true
+			}
+		})
+		if badLabel {
+			_, _ = fmt.Fprintln(stderr, "Use --project-label only for HTML, with 1 to 256 bytes of visible text.")
+			return 2
+		}
+		if weights && ecosystem != "cargo" {
+			_, _ = fmt.Fprintln(stderr, "Use --cargo-weights with --ecosystem cargo.")
+			return 2
+		}
+	}
+	display := render.Options{ProjectLabel: label}
 	if command == "scan" && *jsonMode {
 		conflict := false
 		fs.Visit(func(f *flag.Flag) {
@@ -115,6 +146,32 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
+	path := "."
+	if fs.NArg() == 1 {
+		path = fs.Arg(0)
+	}
+	if command == "scan" && ecosystem != "npm" {
+		if ecosystem != "cargo" {
+			_, _ = fmt.Fprintln(stderr, "Use --ecosystem npm or --ecosystem cargo.")
+			return 2
+		}
+		invalid := false
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "flavor", "no-cache", "workspaces":
+				invalid = true
+			}
+		})
+		if invalid {
+			_, _ = fmt.Fprintln(stderr, "Omit --flavor, --no-cache and --workspaces for Cargo declarations.")
+			return 2
+		}
+		if err := scanCargo(ctx, path, *output, *jsonMode, weights, display, stdout, stderr); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 2
+		}
+		return 0
+	}
 	if *noCache {
 		if opt.Cache == nil {
 			var err error
@@ -127,10 +184,6 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		store := *opt.Cache
 		store.Disabled = true
 		opt.Cache = &store
-	}
-	path := "."
-	if fs.NArg() == 1 {
-		path = fs.Arg(0)
 	}
 	if command == "check" {
 		result, err := pipeline.Check(ctx, path, opt)
@@ -156,7 +209,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		return 0
 	}
 	if *workspaces {
-		return runWorkspaceScan(ctx, path, *output, *jsonMode, opt, stdout, stderr)
+		return runWorkspaceScan(ctx, path, *output, *jsonMode, opt, display, stdout, stderr)
 	}
 
 	project, err := pipeline.ReadRoot(path)
@@ -192,13 +245,13 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		return 0
 	}
 	if *output == "-" {
-		if err := render.Render(deps, stdout); err != nil {
+		if err := display.Render(deps, stdout); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 		return 0
 	}
-	if err := replaceHTML(fileTarget, func(w io.Writer) error { return render.Render(deps, w) }, validate); err != nil {
+	if err := replaceHTML(fileTarget, func(w io.Writer) error { return display.Render(deps, w) }, validate); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
@@ -368,6 +421,9 @@ func prepareOutput(ctx context.Context, target string, inputs []parser.Workspace
 		}
 		if workspace {
 			return fmt.Errorf("output %q would overwrite workspace input %q", path, input)
+		}
+		if filepath.Base(inputs[0].Path) == "Cargo.toml" {
+			return fmt.Errorf("output %q would overwrite project input %q", target, filepath.Base(input))
 		}
 		if input == inputs[0].Path {
 			return fmt.Errorf("output %q would overwrite the input manifest", target)
