@@ -2,6 +2,7 @@
 package registry
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/pragatikumari0927/depdeck/internal/jsonfields"
 	"github.com/pragatikumari0927/depdeck/pkg/cache"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 
@@ -43,13 +45,14 @@ const (
 
 // Client calls npm and uses the shared response cache.
 type Client struct {
-	store     *cache.Store
-	http      *http.Client
-	base      string
-	downloads string
-	sem       chan struct{}
-	timeout   time.Duration
-	now       func() time.Time
+	repositories bool
+	store        *cache.Store
+	http         *http.Client
+	base         string
+	downloads    string
+	sem          chan struct{}
+	timeout      time.Duration
+	now          func() time.Time
 }
 
 // Option configures the registry client.
@@ -129,10 +132,13 @@ func (c *Client) Fetch(ctx context.Context, name, declared string) (*types.Depen
 	}
 	if hasStale {
 		var cached packument
-		if json.Unmarshal(stale.Body, &cached) != nil || cached.Name != name || cached.Versions == nil {
+		if cached.decode(bytes.NewReader(stale.Body)) != nil || cached.Name != name || cached.Versions == nil {
 			if err := c.store.Delete(sourceNPM, name, cache.ClassOK); err != nil {
 				return nil, fmt.Errorf("remove corrupt cache %s: %w", name, err)
 			}
+			hasStale = false
+		} else if c.repositories && !bool(cached.RepositoriesChecked) {
+			// An expired legacy document cannot answer the opt-in request via 304.
 			hasStale = false
 		}
 	}
@@ -314,17 +320,43 @@ func (c *Client) attachDownloads(ctx context.Context, dep *types.Dependency, nam
 }
 
 type packument struct {
-	Name     string `json:"name"`
-	DistTags struct {
-		Latest string `json:"latest"`
-	} `json:"dist-tags"`
-	Versions map[string]*versionMeta `json:"versions"`
-	Time     map[string]string       `json:"time"`
+	Repository          repository              `json:"repository,omitempty"`
+	RepositoriesChecked checked                 `json:"repositories_checked,omitempty"`
+	Name                string                  `json:"name"`
+	DistTags            distTags                `json:"dist-tags"`
+	Versions            map[string]*versionMeta `json:"versions"`
+	Time                map[string]string       `json:"time"`
+}
+
+type distTags struct {
+	Latest string `json:"latest"`
+}
+
+func (d *distTags) UnmarshalJSON(raw []byte) error {
+	if bytes.Equal(raw, []byte("null")) {
+		return nil
+	}
+	return jsonfields.Object(bytes.NewReader(raw), map[string]any{"latest": &d.Latest})
 }
 
 type versionMeta struct {
-	License json.RawMessage `json:"license"`
-	Dist    versionDist     `json:"dist,omitzero"`
+	Repository repository      `json:"repository,omitempty"`
+	License    json.RawMessage `json:"license"`
+	Dist       versionDist     `json:"dist,omitzero"`
+}
+
+// Share exact repository selection across fresh, cached and revalidated metadata.
+func (p *packument) decode(r io.Reader) error {
+	return jsonfields.Object(r, map[string]any{
+		"name": &p.Name, "dist-tags": &p.DistTags, "versions": &p.Versions, "time": &p.Time,
+		"repository": &p.Repository, "repositories_checked": &p.RepositoriesChecked,
+	})
+}
+
+func (v *versionMeta) UnmarshalJSON(raw []byte) error {
+	return jsonfields.Object(bytes.NewReader(raw), map[string]any{
+		"repository": &v.Repository, "license": &v.License, "dist": &v.Dist,
+	})
 }
 
 type versionDist struct {
@@ -333,13 +365,17 @@ type versionDist struct {
 
 // A malformed optional dist must not discard the version's other facts.
 func (d *versionDist) UnmarshalJSON(raw []byte) error {
-	type fields versionDist
-	var v fields
-	*d = versionDist{}
-	if json.Unmarshal(raw, &v) == nil && v.UnpackedSize != nil && *v.UnpackedSize >= 0 && *v.UnpackedSize <= maxSafeInteger {
-		*d = versionDist(v)
-	}
+	d.UnpackedSize = metric(raw, "unpackedSize", maxSafeInteger)
 	return nil
+}
+
+// Match the exact wire key and keep absent or invalid values distinct from zero.
+func metric(raw []byte, key string, limit int64) *int64 {
+	var n *int64
+	if jsonfields.Object(bytes.NewReader(raw), map[string]any{key: &n}) != nil || n == nil || *n < 0 || *n > limit {
+		return nil
+	}
+	return n
 }
 
 var errNoCompatibleVersion = errors.New("no published version matches the declared range")
@@ -348,7 +384,7 @@ var errResponseTooLarge = errors.New("registry response exceeds size limit")
 
 func parsePackument(name, declared, rangeText string, body []byte) (*types.Dependency, error) {
 	var p packument
-	if err := json.Unmarshal(body, &p); err != nil {
+	if err := p.decode(bytes.NewReader(body)); err != nil {
 		return nil, err
 	}
 	if p.Name != name {
@@ -388,6 +424,15 @@ func parsePackument(name, declared, rangeText string, body []byte) (*types.Depen
 	dep := &types.Dependency{
 		Name: name, Version: declared, License: licenseString(meta.License),
 		UnpackedSizeBytes: meta.Dist.UnpackedSize,
+	}
+	if p.RepositoriesChecked {
+		id := meta.Repository
+		if id == "" {
+			id = p.Repository
+		}
+		if id != unsupported {
+			dep.Repository = string(id)
+		}
 	}
 	if ts, ok := p.Time[selected]; ok {
 		if published, err := time.Parse(time.RFC3339Nano, ts); err == nil {
@@ -635,21 +680,11 @@ func licenseString(raw json.RawMessage) string {
 }
 
 func parseDownloads(body []byte) (int, bool) {
-	var d struct {
-		Downloads json.RawMessage `json:"downloads"`
-	}
-	if err := json.Unmarshal(body, &d); err != nil || len(d.Downloads) == 0 || string(d.Downloads) == "null" {
+	n := metric(body, "downloads", int64(int(^uint(0)>>1)))
+	if n == nil {
 		return 0, false
 	}
-	var number json.Number
-	if d.Downloads[0] == '"' || json.Unmarshal(d.Downloads, &number) != nil {
-		return 0, false
-	}
-	value, err := strconv.ParseInt(number.String(), 10, 64)
-	if err != nil || value < 0 || value > int64(int(^uint(0)>>1)) {
-		return 0, false
-	}
-	return int(value), true
+	return int(*n), true
 }
 
 func (c *Client) request(ctx context.Context, req *http.Request, limit int64) (int, http.Header, []byte, error) {
@@ -700,21 +735,13 @@ func readBounded(r io.Reader, limit int64) ([]byte, error) {
 }
 
 // slimMetadata streams a full npm packument and keeps only the fields depdeck
-// uses: name, dist-tags, per-version license and size, and the time map. Abbreviated
+// uses: name, dist-tags, per-version license and size, normalized repository hints, and the time map. Abbreviated
 // packuments (Accept: application/vnd.npm.install-v1+json) omit both license
 // and the per-version time map, so they cannot replace the full document.
 func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 	var p packument
 	reader := &capReader{r: r, limit: readLimit}
-	dec := json.NewDecoder(reader)
-	err := dec.Decode(&p)
-	if err == nil {
-		// Only JSON whitespace may follow the document. Token avoids
-		// decoding a second object into memory.
-		if _, end := dec.Token(); end != io.EOF {
-			err = errInvalidMetadata
-		}
-	}
+	err := p.decode(reader)
 	if reader.n > readLimit {
 		return nil, errResponseTooLarge
 	}
@@ -724,12 +751,24 @@ func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 	if err != nil {
 		return nil, errInvalidMetadata
 	}
-	slim, err := json.Marshal(p)
-	if err != nil {
-		return nil, err
+	p.RepositoriesChecked = true
+	if p.projectionTooLarge() {
+		p.clearRepositories()
 	}
-	if int64(len(slim)) <= retainLimit {
-		return slim, nil
+	slim, err := json.Marshal(p)
+	if err != nil || int64(len(slim)) <= retainLimit {
+		return slim, err
+	}
+	// Drop optional identities before npm facts, retaining the marker if possible.
+	p.clearRepositories()
+	slim, err = json.Marshal(p)
+	if err != nil || int64(len(slim)) <= retainLimit {
+		return slim, err
+	}
+	p.RepositoriesChecked = false
+	slim, err = json.Marshal(p)
+	if err != nil || int64(len(slim)) <= retainLimit {
+		return slim, err
 	}
 	// Preserve previously usable packuments at the retention limit.
 	hasSizes := false
@@ -740,6 +779,12 @@ func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 		}
 	}
 	if hasSizes {
+		p.RepositoriesChecked = true
+		slim, err = json.Marshal(p)
+		if err != nil || int64(len(slim)) <= retainLimit {
+			return slim, err
+		}
+		p.RepositoriesChecked = false
 		slim, err = json.Marshal(p)
 		if err != nil {
 			return nil, err

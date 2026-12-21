@@ -81,6 +81,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	var output *string
 	var workspaces *bool
 	if command == "scan" {
+		fs.BoolVar(&opt.GitHub, "github", false, "Look up public GitHub stars for repositories declared by npm.")
 		jsonHelp += " This mode skips the HTML Deck."
 		output = fs.String("out", "", "Write the Deck to this file. The default is deck.html beside package.json. Use - for standard output.")
 		workspaces = fs.Bool("workspaces", false, "Scan declared npm workspace members and write workspace-deck.html by default.")
@@ -185,7 +186,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	}
 	warnings(deps, stderr)
 	if *jsonMode {
-		if err := json.NewEncoder(stdout).Encode(types.Wrap("scan", types.DeckData{Dependencies: deps}, time.Now())); err != nil {
+		if err := json.NewEncoder(stdout).Encode(types.WrapCards("scan", types.DeckData{Dependencies: deps}, time.Now(), opt.GitHub)); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}

@@ -3,12 +3,11 @@
 Frozen v1 technical contract. Claims are checkable against code. Index of why: [DECISIONS.md](DECISIONS.md). Successor ADRs 0016–0021 and 0027 update the original decisions for v1. Changing a marked claim requires changing the cited ADR first.
 
 The [Workspace Deck](#workspace-deck) adds a CLI-only opt-in to this contract.
-[GitHub enrichment](#github-enrichment-implementation-pending) is accepted
-for future implementation.
+[GitHub enrichment](#github-enrichment) adds public repository stars by explicit request.
 
 ## Non-goals
 
-Current builds do not implement: [GitHub enrichment](#github-enrichment-implementation-pending); `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
+Current builds do not implement: `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
 
 Requires ADR-0002, ADR-0005, ADR-0007, ADR-0011, and DECISIONS.md v2 to change.
 
@@ -53,12 +52,12 @@ Both CLI and MCP call the same pipeline. See ADR-0001.
 Checkable against `pkg/types`. JSON names:
 
 - Dependency: `name`, `version` (always declared range/exact), `resolved_version` (omitempty), `tag`, `weekly_downloads` (omitempty), `unpacked_size_bytes` (omitempty), `rarity` (omitempty), `chaos` (omitempty; Go representation is *float64 so omitempty distinguishes unknown from zero.), `last_publish` (omitempty), `license` (omitempty), `flavor_text` (omitempty), `special_move` (omitempty), `flavor_source` (omitempty), `errors` (omitempty).
-- No top-level `stars` or `issues` fields. The pending GitHub contract adds
+- No top-level `stars` or `issues` fields. The GitHub contract adds
   an optional `github` object only to opted-in Cards.
 - `tag`: `dependencies` | `devDependencies` | `optionalDependencies`.
 - `rarity`: `Common` | `Rare` | `Epic` | `Legendary` or omitted.
 - `flavor_source`: `rule_full` | `rule_name_only` or omitted.
-- FetchError: `source`, `kind`, `detail`. Top-level `errors` entries use `source: "npm"`. The pending GitHub contract adds `source: "github"` only within `github.error`. `kind` uses the Go type `FetchKind` and encodes as one of these JSON strings: `not_found`, `timeout`, `rate_limit`, `network`, or `parse`.
+- FetchError: `source`, `kind`, `detail`. Top-level `errors` entries use `source: "npm"`. The GitHub contract adds `source: "github"` only within `github.error`. `kind` uses the Go type `FetchKind` and encodes as one of these JSON strings: `not_found`, `timeout`, `rate_limit`, `network`, or `parse`.
 - Empty Rarity is not Common.
 - Check data contains `pass`, `flagged`, `reason`, `policy`, and the full assessed `dependencies` list.
 - Standalone MCP Card output contains npm facts and errors. It omits project-only `version`, `tag`, and `resolved_version`.
@@ -87,7 +86,7 @@ Successful CLI `--json` and MCP results:
 | (none) | `get_card` | one standalone Card, without project-only fields |
 | (none) | `render_deck` | `{ "output", "cards", "bytes" }` for a generated HTML Deck |
 
-`schema_version` is `"1.1"`, the first supported shipped baseline. The earlier documented MCP 1.0 shape was not shipped. Consumers check the major component only. JSON is not byte-identical across runs (`generated_at`). HTML must not contain `generated_at`.
+The default `schema_version` is `"1.1"`, the first supported shipped baseline. The earlier documented MCP 1.0 shape was not shipped. Consumers check the major component only. JSON is not byte-identical across runs (`generated_at`). HTML must not contain `generated_at`.
 
 `generated_by` and MCP `serverInfo.version` use the same application version. Go installs from a valid tagged depdeck module report the semver version without its leading `v` (for example, module `v1.1.0` reports `1.1.0`). Release linker versions remain authoritative; local or unverified builds report `dev`. The published v1.0.0 Go module binary predates this normalization and reports `depdeck v1.0.0` and MCP version `v1.0.0`.
 
@@ -97,7 +96,7 @@ Requires ADR-0008 to change.
 
 Commands: `scan [path]`, `check [path]`, `doctor`, and `mcp`. Path is optional for `scan` and `check`. Without it, use the current directory and read its `package.json`. A supplied path can name `package.json` or its directory. A missing or invalid manifest returns exit `2`. `doctor` reports the embedded Go runtime, compares the running executable with the `depdeck` command on the process's PATH, and checks the cache directory. These local diagnostics are advisory. They do not contact npm, write files, create the cache directory, or change permissions. Windows ACL permissions are not inspected. `depdeck --version` and `depdeck version` print the build version. `depdeck mcp` starts the stdio MCP server and takes no arguments.
 
-Flags for `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache`. `scan` also accepts `--out` (default `deck.html` next to that `package.json`; `-` writes HTML to stdout).
+Flags for `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache`. `scan` also accepts `--github` and `--out` (default `deck.html` next to that `package.json`; `-` writes HTML to stdout).
 
 - `--json`: envelope on stdout; no HTML file.
 - Default `scan`: write HTML; one line on stderr `Wrote <path> (N cards)`, where `<path>` is the output file.
@@ -114,10 +113,10 @@ Requires ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0019, ADR-0021.
 
 Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK pinned in [go.mod](../go.mod) and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.11` per ADR-0023.
 
-- `list_deck`: `{ path, tag?, flavor? }`
-- `get_card`: `{ name, flavor? }` — npm only; no Roster path
+- `list_deck`: `{ path, tag?, flavor?, github? }`
+- `get_card`: `{ name, flavor?, github? }` — public npm lookup with no Roster path
 - `check_deck`: `{ path }`
-- `render_deck`: `{ path, out?, flavor? }` — writes the canonical HTML Deck to a new `.html` file under the project; `out` defaults to `deck.html` and existing files are never overwritten.
+- `render_deck`: `{ path, out?, flavor?, github? }` — writes the canonical HTML Deck to a new `.html` file under the project; `out` defaults to `deck.html` and existing files are never overwritten.
 
 The CLI and MCP use the same pipeline. MCP project paths follow the caller's working directory. Standalone Card responses omit `version`, `tag`, and `resolved_version`.
 
@@ -125,10 +124,10 @@ The CLI and MCP use the same pipeline. MCP project paths follow the caller's wor
 
 Descriptions:
 
-- `list_deck`: List assessment data for direct dependencies in a project's root package.json. Use path for the project directory or manifest, tag to select one dependency group, and flavor to choose rule or none. Results include Fetch errors when npm data is unavailable.
-- `get_card`: Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error.
+- `list_deck`: List assessment data for direct dependencies in a project's root package.json. Use path for the project directory or manifest, tag to select one dependency group, and flavor to choose rule or none. Results include Fetch errors when npm data is unavailable. Set github to true to request public stars for repositories declared by npm.
+- `get_card`: Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error. Set github to true to request public stars for repositories declared by npm.
 - `check_deck`: Evaluate direct dependencies against the default publish-age and license-declaration policy. Returns the verdict, policy, flagged dependencies, and assessed dependencies with any Fetch errors. Chaos reflects publish age, and Rarity reflects weekly downloads. Use a vulnerability scanner for security findings.
-- `render_deck`: Create a self-contained Pixel Archive HTML Deck from a project's direct dependencies using depdeck's canonical renderer. Use when the user wants the visual Deck, rather than recreating HTML from assessment data. This may contact npm. Writes a new .html file under the project directory and never overwrites an existing file; out is an optional relative path and defaults to deck.html. Returns the relative output path, Card count, and byte size.
+- `render_deck`: Create a self-contained Pixel Archive HTML Deck from a project's direct dependencies using depdeck's canonical renderer. Use when the user wants the visual Deck, rather than recreating HTML from assessment data. This may contact npm. Writes a new .html file under the project directory and never overwrites an existing file; out is an optional relative path and defaults to deck.html. Returns the relative output path, Card count, and byte size. Set github to true to request public stars for repositories declared by npm.
 
 Requires ADR-0007, ADR-0003, ADR-0005, ADR-0021, ADR-0025.
 
@@ -322,10 +321,10 @@ Stream successful npm metadata JSON and retain only the fields used for version 
 
 Requires ADR-0017, ADR-0004.
 
-## GitHub enrichment (implementation pending)
+## GitHub enrichment
 
 [ADR-0032](adr/0032-opt-in-github-enrichment.md) defines this additive
-contract. Current builds use the npm-only CLI and MCP surfaces above.
+contract. The default CLI and MCP paths remain npm-only.
 
 ### Activation and scope
 
@@ -543,7 +542,7 @@ Requires ADR-0004.
 
 ## Test seam
 
-One seam: `pipeline.Run` and `pipeline.Check` return `[]Dependency` / `CheckData`. Tests inject fixture HTTP and a temp cache. Assert observable JSON, Check pass/flagged/policy, HTML bytes/escaping/path, CLI exit codes, MCP `isError` vs `errors`. Tests use local fixtures for npm and the pending GitHub Source. Never dial `registry.npmjs.org`, `api.npmjs.org`, or `api.github.com` from tests.
+One seam: `pipeline.Run` and `pipeline.Check` return `[]Dependency` / `CheckData`. Tests inject fixture HTTP and a temp cache. Assert observable JSON, Check pass/flagged/policy, HTML bytes/escaping/path, CLI exit codes, MCP `isError` vs `errors`. Tests use local fixtures for npm and the opt-in GitHub Source. Never dial `registry.npmjs.org`, `api.npmjs.org`, or `api.github.com` from tests.
 
 Parser negative: `testdata/workspace/` root vs nested `package.json` — only root Roster names.
 

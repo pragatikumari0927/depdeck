@@ -67,6 +67,21 @@ The size test logs the uncompressed HTML length and fails at 150,000 bytes
 or more. The benchmark renders the same 47-Card fixture to `io.Discard`
 and reports time and allocations per render. It excludes npm and file I/O.
 
+## GitHub enrichment
+
+```sh
+go test ./internal/github ./pkg/registry -count=1
+go test ./cmd/depdeck -run 'TestGitHubRouting|TestReleaseBinaryOffline' -count=1
+```
+
+The transport tests inspect the fixed destination and headers. The subprocess
+tests use loopback npm and GitHub fixtures and separate temporary caches.
+The release-binary test uses seeded entries and a proxy that records unexpected
+requests. No GitHub credentials or live registry calls are needed.
+The Chromium workspace fixture checks a verified zero and a failed lookup
+in the rendered Cards. The root fixture checks that default Cards omit the
+repository row. Neither fixture contacts GitHub.
+
 ## Pixel Archive verification
 
 This historical record covers the Pixel Archive feature branch on 2026-11-14
@@ -189,6 +204,7 @@ MCP output-path validator. Longer campaigns can increase `-fuzztime`:
 go test ./pkg/parser -run '^$' -fuzz FuzzParseFile -fuzztime 30s
 go test ./pkg/registry -run '^$' -fuzz FuzzParsePackument -fuzztime 30s
 go test ./internal/mcp -run '^$' -fuzz FuzzCleanDeckOutput -fuzztime 30s
+go test ./internal/github -run '^$' -fuzz FuzzDeclaration -fuzztime 30s
 ```
 
 The 47-package shared-pipeline benchmark uses a loopback npm fixture. Each

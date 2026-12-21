@@ -57,6 +57,9 @@ five direct packages in [Package weight](SPEC.md#package-weight).
 Installed disk usage and partial facts on degraded Cards remain outside
 this change.
 
+[GitHub enrichment](SPEC.md#github-enrichment) adds public repository stars
+to opted-in Scans and MCP list, lookup and render calls.
+
 ## Deferred ideas
 
 These ideas have no assigned release version.
@@ -64,7 +67,7 @@ These ideas have no assigned release version.
 - AI-generated Flavor. `rule` and `none` are supported. The `ai` flag still
   returns an error.
 - Individual Card PNG export.
-- GitHub enrichment, additional ecosystems, Yarn and pnpm lockfile support,
+- Additional ecosystems, Yarn and pnpm lockfile support,
   `depdeck battle` for Deck comparison, and graph analysis.
 
 ## Contributing

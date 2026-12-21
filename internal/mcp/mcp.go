@@ -21,12 +21,14 @@ import (
 const maxFrameBytes = 16 << 20
 
 type listArgs struct {
+	GitHub bool        `json:"github"`
 	Path   string      `json:"path"`
 	Tag    types.Tag   `json:"tag"`
 	Flavor flavor.Mode `json:"flavor"`
 }
 
 type cardArgs struct {
+	GitHub bool        `json:"github"`
 	Name   string      `json:"name"`
 	Flavor flavor.Mode `json:"flavor"`
 }
@@ -36,6 +38,7 @@ type checkArgs struct {
 }
 
 type renderDeckArgs struct {
+	GitHub bool        `json:"github"`
 	Path   string      `json:"path"`
 	Out    string      `json:"out"`
 	Flavor flavor.Mode `json:"flavor"`
@@ -46,42 +49,37 @@ func New(opt pipeline.Options) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "depdeck", Version: types.BuildVersion}, nil)
 	requiredString := map[string]any{"type": "string", "minLength": 1}
 	flavorEnum := map[string]any{"type": "string", "enum": []flavor.Mode{flavor.Rule, flavor.None}}
+	github := map[string]any{"type": "boolean", "description": "Opt in to public repository stars. Sends the npm-declared owner and repo to GitHub."}
 	tagEnum := map[string]any{"type": "string", "enum": []types.Tag{
 		types.TagDependencies, types.TagDevDependencies, types.TagOptionalDependencies,
 	}}
 
-	register(server, "list_deck", "List assessment data for direct dependencies in a project's root package.json. Use path for the project directory or manifest, tag to select one dependency group, and flavor to choose rule or none. Results include Fetch errors when npm data is unavailable.",
-		"path", map[string]any{"path": requiredString, "tag": tagEnum, "flavor": flavorEnum},
+	register(server, "list_deck", "List assessment data for direct dependencies in a project's root package.json. Use path for the project directory or manifest, tag to select one dependency group, and flavor to choose rule or none. Results include Fetch errors when npm data is unavailable. Set github to true to request public stars for repositories declared by npm.",
+		"path", map[string]any{"path": requiredString, "tag": tagEnum, "flavor": flavorEnum, "github": github},
 		func(ctx context.Context, args listArgs) (any, error) {
 			if strings.TrimSpace(args.Path) == "" {
 				return nil, errors.New("set path to a project directory or a package.json file")
 			}
 			requestOpt := opt
 			requestOpt.Flavor = args.Flavor
+			requestOpt.GitHub = args.GitHub
+			requestOpt.Tag = args.Tag
 			deps, err := pipeline.Run(ctx, args.Path, requestOpt)
 			if err != nil {
 				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
 			}
-			if args.Tag != "" {
-				filtered := deps[:0]
-				for _, dep := range deps {
-					if dep.Tag == args.Tag {
-						filtered = append(filtered, dep)
-					}
-				}
-				deps = filtered
-			}
 			return types.DeckData{Dependencies: deps}, nil
 		})
 
-	register(server, "get_card", "Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error.",
-		"name", map[string]any{"name": requiredString, "flavor": flavorEnum},
+	register(server, "get_card", "Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error. Set github to true to request public stars for repositories declared by npm.",
+		"name", map[string]any{"name": requiredString, "flavor": flavorEnum, "github": github},
 		func(ctx context.Context, args cardArgs) (any, error) {
 			if !registry.ValidPackageName(args.Name) {
 				return nil, errors.New("use an npm package name such as react or @scope/package")
 			}
 			requestOpt := opt
 			requestOpt.Flavor = args.Flavor
+			requestOpt.GitHub = args.GitHub
 			dep, err := pipeline.GetCard(ctx, args.Name, requestOpt)
 			if err != nil {
 				return nil, errors.New("could not complete the assessment for this npm package")
@@ -104,9 +102,10 @@ func New(opt pipeline.Options) *mcp.Server {
 			return check, nil
 		})
 
-	register(server, "render_deck", "Create a self-contained Pixel Archive HTML Deck from a project's direct dependencies using depdeck's canonical renderer. Use when the user wants the visual Deck, rather than recreating HTML from assessment data. This may contact npm. Writes a new .html file under the project directory and never overwrites an existing file; out is an optional relative path and defaults to deck.html. Returns the relative output path, Card count, and byte size.",
+	register(server, "render_deck", "Create a self-contained Pixel Archive HTML Deck from a project's direct dependencies using depdeck's canonical renderer. Use when the user wants the visual Deck, rather than recreating HTML from assessment data. This may contact npm. Writes a new .html file under the project directory and never overwrites an existing file; out is an optional relative path and defaults to deck.html. Returns the relative output path, Card count, and byte size. Set github to true to request public stars for repositories declared by npm.",
 		"path", map[string]any{
 			"path":   requiredString,
+			"github": github,
 			"out":    map[string]any{"type": "string", "description": "Optional new .html path relative to the project directory; defaults to deck.html."},
 			"flavor": flavorEnum,
 		},
@@ -120,6 +119,7 @@ func New(opt pipeline.Options) *mcp.Server {
 			}
 			requestOpt := opt
 			requestOpt.Flavor = args.Flavor
+			requestOpt.GitHub = args.GitHub
 			project, err := pipeline.ReadRoot(args.Path)
 			if err != nil {
 				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
@@ -183,6 +183,12 @@ func register[Args any](server *mcp.Server, name, description, required string, 
 			return nil, nil, err
 		}
 		// The SDK serializes the same envelope as structured content and JSON text.
+		switch a := any(args).(type) {
+		case listArgs:
+			return nil, types.WrapCards(name, data, time.Now(), a.GitHub), nil
+		case cardArgs:
+			return nil, types.WrapCards(name, data, time.Now(), a.GitHub), nil
+		}
 		return nil, types.Wrap(name, data, time.Now()), nil
 	})
 }

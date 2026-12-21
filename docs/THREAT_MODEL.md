@@ -4,6 +4,14 @@
 
 Depdeck accepts a local `package.json`, reads local cache data, calls the public npm registry, and writes JSON or self-contained HTML. The CLI and stdio MCP server share an assessment pipeline. Depdeck does not install packages or execute package scripts.
 
+[GitHub enrichment](SPEC.md#github-enrichment) is an explicit network
+boundary. Treat npm repository declarations as untrusted. Only a validated
+owner and repository may select the path under `https://api.github.com/repos/`.
+Reject redirects and private or mismatched responses. Keep fixed diagnostics
+and source-specific cache entries. A package's declaration can be stale or
+misleading even when the public repository exists. Stars convey no security
+judgment.
+
 ## Assets and boundaries
 
 - User files and local cache data must remain private and intact.

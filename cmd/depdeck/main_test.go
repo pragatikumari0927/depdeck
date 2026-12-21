@@ -164,6 +164,7 @@ func TestReleaseBinaryOffline(t *testing.T) {
 		cmd.Env = append(cmd.Environ(), env...)
 		return cmd
 	}
+	t.Run("github", func(t *testing.T) { testGitHubOptIn(t, command, store) })
 	t.Run("cli", func(t *testing.T) {
 		testManifestOutputGuard(t, command, project)
 		cases := []struct {
@@ -489,12 +490,12 @@ func TestFixtureProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.Disabled = true
+	store.Disabled = os.Getenv("DEPDECK_TEST_CACHE_ON") != "1"
 	client := registry.New(store, &http.Client{Transport: &http.Transport{}},
 		registry.WithBaseURL(endpoint), registry.WithDownloadsURL(endpoint+"/downloads"))
 	for i, arg := range os.Args {
 		if arg == "--" {
-			os.Exit(dispatch(t.Context(), os.Args[i+1:], pipeline.Options{Registry: client}))
+			os.Exit(dispatch(t.Context(), os.Args[i+1:], pipeline.Options{Registry: client, Cache: store, GitHubTransport: fixtureGitHub(endpoint)}))
 		}
 	}
 	t.Fatal("missing child command")

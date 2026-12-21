@@ -177,13 +177,17 @@ func TestApplyClearsStaleErrorsAndEnrichment(t *testing.T) {
 	oldChaos := 0.6
 	in := types.Dependency{
 		UnpackedSizeBytes: new(int64(42)),
-		Name:              "pkg", Version: "^1", Tag: types.TagDependencies,
+		Repository:        "old/repo", GitHub: &types.GitHub{Repository: "old/repo", Stars: new(int64(5))},
+		Name: "pkg", Version: "^1", Tag: types.TagDependencies,
 		WeeklyDownloads: intPtr(42), Rarity: types.RarityRare, Chaos: &oldChaos,
 		LastPublish: "2020-01-01T00:00:00Z", License: "OLD",
 		FlavorText: "stale", SpecialMove: "stale move", FlavorSource: types.FlavorRuleFull,
 		Errors: []types.FetchError{{Source: "npm", Kind: types.FetchTimeout}},
 	}
 	got := Apply(in, intPtr(0), now.Add(-year), now, "MIT", nil)
+	if got.Repository != "" || got.GitHub != nil {
+		t.Error("stale repository facts")
+	}
 	if got.UnpackedSizeBytes != nil {
 		t.Error("stale package size")
 	}
@@ -203,13 +207,14 @@ func TestApplyDegradedClearsPreviousFacts(t *testing.T) {
 	oldChaos := 0.6
 	dep := types.Dependency{
 		UnpackedSizeBytes: new(int64(42)),
-		Name:              "pkg", Version: "^1", Tag: types.TagDependencies,
+		Repository:        "old/repo", GitHub: &types.GitHub{Repository: "old/repo", Stars: new(int64(5))},
+		Name: "pkg", Version: "^1", Tag: types.TagDependencies,
 		WeeklyDownloads: intPtr(12), Rarity: types.RarityRare, Chaos: &oldChaos,
 		LastPublish: "2020-01-01T00:00:00Z", License: "MIT",
 		FlavorText: "stale", SpecialMove: "stale move", FlavorSource: types.FlavorRuleFull,
 	}
 	got := Apply(dep, intPtr(0), time.Time{}, time.Now(), "", []types.FetchError{{Source: "npm", Kind: types.FetchNetwork}})
-	if got.UnpackedSizeBytes != nil || got.WeeklyDownloads != nil || got.Rarity != "" || got.Chaos != nil || got.LastPublish != "" || got.License != "" {
+	if got.Repository != "" || got.GitHub != nil || got.UnpackedSizeBytes != nil || got.WeeklyDownloads != nil || got.Rarity != "" || got.Chaos != nil || got.LastPublish != "" || got.License != "" {
 		t.Errorf("degraded result retained old facts: %+v", got)
 	}
 	if got.FlavorText != "" || got.SpecialMove != "" || got.FlavorSource != "" {
