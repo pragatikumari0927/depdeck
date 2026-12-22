@@ -142,6 +142,9 @@ alias={package="real",version="=2.0.0"}
 			!strings.Contains(got, "Cargo package") || !strings.Contains(got, "Cargo Atlas") || !strings.Contains(got, "Unavailable") {
 			t.Fatal("labelled weighted Deck mismatch")
 		}
+		if !bytes.Contains(saved, []byte("0 of 2 Cards measured · 0 distinct crate versions")) {
+			t.Error("expected 0 of 2 Cards measured · 0 distinct crate versions")
+		}
 		cliResult(t, isolated, 2, "scan", "--project-label", label, "--json")
 		cliResult(t, isolated, 2, "scan", "--cargo-weights")
 		for _, tool := range []string{"list_deck", "render_deck"} {
@@ -296,6 +299,9 @@ checksum="%x"
 		saved, err := os.ReadFile(filepath.Join(dir, "verified.html"))
 		if err != nil || string(saved) != page || !strings.Contains(page, ">3 B</data>") || !strings.Contains(page, fmt.Sprintf("%d B compressed", buf.Len())) {
 			t.Fatal("missing or inconsistent measured bytes")
+		}
+		if !bytes.Contains(saved, []byte("1 of 1 Card measured · 1 distinct crate version")) {
+			t.Error("expected 1 of 1 Card measured · 1 distinct crate version")
 		}
 		ordinary, _ := cliResult(t, isolated, 0, "scan", "--ecosystem=cargo", "--json")
 		if strings.Contains(ordinary, "content_bytes") || !strings.Contains(ordinary, `"lock_status":"not_read"`) {

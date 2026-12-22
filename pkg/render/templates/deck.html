@@ -643,7 +643,7 @@
               {{ if .Cargo.Weights }}
               <section class="weight panel" aria-labelledby="weight-heading">
                 <h2 id="weight-heading">Package weight</h2>
-                <p class="weight-coverage">{{ .Cargo.Known }} of {{ $count }} Cards measured · {{ .Cargo.Verified }} distinct crate {{ if eq .Cargo.Verified 1 }}version{{ else }}versions{{ end }}</p>
+                <p class="weight-coverage">{{ .Cargo.Known }} of {{ $count }} {{ if eq $count 1 }}Card{{ else }}Cards{{ end }} measured · {{ .Cargo.Verified }} distinct crate {{ if eq .Cargo.Verified 1 }}version{{ else }}versions{{ end }}</p>
                 {{ if .Cargo.Ranked }}
                 <p>Up to five direct crates by file contents. Each version counts once across roles and targets.</p>
                 <ol>

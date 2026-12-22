@@ -504,6 +504,11 @@ See the [Cargo inventory contract](../SPEC.md#cargo-inventory) for limits.
 
 ### Compare package sizes
 
+The steps below apply to npm. For [Cargo](#read-a-cargo-package-offline),
+use `data.declarations` and rank distinct pairs of `package` and
+`locked_version` by verified `size.content_bytes`. Keep `size.archive_bytes`
+separate. It measures the compressed local archive.
+
 Published v1.1.0 predates package sizes. Point your client at a
 [source build](../../README.md#try-the-pixel-archive-from-main) that includes
 Package weight and reload the client.

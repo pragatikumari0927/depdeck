@@ -44,8 +44,8 @@ judgment.
 - User files and local cache data must remain private and intact.
 - Registry data must not control local command execution or escape the output document.
 - CLI and MCP output must represent incomplete data clearly.
-- The network boundary is between the local process and the public npm registry. Registry responses are untrusted.
-- The filesystem boundary includes the manifest, cache directory, and requested output path. Local files may be malformed or hostile.
+- npm assessments may contact public npm and, with explicit opt-in, the public GitHub API. Treat responses from both as untrusted. Cargo inventory makes no registry requests.
+- The filesystem boundary includes manifests, lockfiles, caches, local crate archives and the requested output path. Local files may be malformed or hostile.
 
 ## Threats and controls
 

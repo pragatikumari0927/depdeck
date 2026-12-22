@@ -45,6 +45,39 @@ func TestCargoEscapingAndBounds(t *testing.T) {
 	}
 }
 
+func TestCargoMeasurementSummary(t *testing.T) {
+	zero := types.CargoDeclaration{
+		Name: "empty", Package: "empty", Role: "normal", LockedVersion: "1.0.0",
+		SizeStatus: "verified", Size: &types.CargoSize{ArchiveBytes: 100, ContentBytes: 0},
+	}
+	dev := zero
+	dev.Role = "dev"
+	missing := types.CargoDeclaration{Name: "missing", Package: "missing", Role: "normal", SizeStatus: "unavailable"}
+	for _, tc := range []struct {
+		name  string
+		cards []types.CargoDeclaration
+		want  string
+	}{
+		{"empty", nil, "0 of 0 Cards measured · 0 distinct crate versions"},
+		{"unavailable", []types.CargoDeclaration{missing}, "0 of 1 Card measured · 0 distinct crate versions"},
+		{"known zero", []types.CargoDeclaration{zero}, "1 of 1 Card measured · 1 distinct crate version"},
+		{"two roles", []types.CargoDeclaration{zero, dev}, "2 of 2 Cards measured · 1 distinct crate version"},
+		{"partial", []types.CargoDeclaration{zero, missing}, "1 of 2 Cards measured · 1 distinct crate version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := Cargo(types.CargoInventory{WeightsRequested: true, Declarations: tc.cards})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, rest, ok := strings.Cut(string(out), `<p class="weight-coverage">`)
+			got, _, _ := strings.Cut(rest, "</p>")
+			if !ok || got != tc.want {
+				t.Errorf("measurement summary = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCargoRanking(t *testing.T) {
 	data := types.CargoInventory{WeightsRequested: true, Package: types.CargoPackage{Name: "declared"}}
 	for _, pkg := range []string{"z", "a", "b", "c", "d", "e", "a", "missing"} {
@@ -66,7 +99,7 @@ func TestCargoRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(out)
-	if !strings.Contains(html, "7 of 8 Cards measured") || strings.Count(html, "<bdi>") != 5 || strings.Contains(html, "<bdi>e</bdi>") ||
+	if !strings.Contains(html, "7 of 8 Cards measured · 6 distinct crate versions") || strings.Count(html, "<bdi>") != 5 || strings.Contains(html, "<bdi>e</bdi>") ||
 		!strings.Contains(html, "<dt>Runtime</dt><dd>7</dd>") || !strings.Contains(html, "<dt>Development</dt><dd>1</dd>") {
 		t.Fatal("coverage, roles or ranking")
 	}

@@ -99,6 +99,8 @@ the summary to open it.
 
 ### Which packages are largest?
 
+For Rust projects, see [Cargo package measurements](#read-a-rust-package-offline).
+
 After installing a [source build](#try-the-pixel-archive-from-main) that
 includes this panel, return to the folder with your project's `package.json`
 and run `depdeck scan`. Choose a new filename with `depdeck scan --out sizes.html`
@@ -144,8 +146,11 @@ weight ranks up to five distinct crate versions by uncompressed file
 contents. Two roles for one crate version count as two measured Cards but
 share one ranking entry. The compressed archive size appears separately.
 An exact pin such as `=1.2.3`, a matching `Cargo.lock` v4 entry and a
-checksum-verified local public archive are required. Missing sizes stay
-unavailable. No downloads, extraction, transitive totals or disk estimates.
+checksum-verified local public archive are required. A verified **0 B** counts
+as measured. **Unavailable** means depdeck could not verify a size.
+depdeck reads archives locally without downloading or extracting files.
+You cannot infer installed space, dependency-tree size or compiled binary
+size from these measurements.
 
 For an MCP client, pass `{"path":".","ecosystem":"cargo"}` to `list_deck`
 or `render_deck`. Give an absolute project path if the client starts elsewhere.
@@ -425,7 +430,7 @@ measures the generated file.
   <img src="docs/assets/architecture.svg" alt="How a project becomes a card deck: the project's dependency list and the package registry with a local cache feed a shared assessment engine, which powers Scan, Check, and AI assistant tools. Scan produces a card deck as an offline page or data export. Check returns a pass or fail policy verdict. An assistant can also look up one package without a project list." width="1120">
 </p>
 
-Here is the same journey in everyday terms:
+The diagram shows the default npm scan.
 
 1. **Start with your list.** Scan reads the package names in your project's
    `package.json`. It does not install them or run their scripts.
@@ -437,6 +442,10 @@ Here is the same journey in everyday terms:
 4. **Choose how to view them.** Scan can make the HTML Deck or JSON data. Check
    reports whether the default policy found an issue. An AI agent can use the
    same information through MCP.
+
+For [Cargo](#read-a-rust-package-offline), depdeck reads declarations from
+`Cargo.toml` offline. Only a weight request also reads the adjacent
+`Cargo.lock` and checks cached crate archives. Neither path runs Cargo.
 
 An AI agent can also look up one npm package by name without reading a project
 list. That lookup is independent of your `package.json`.
