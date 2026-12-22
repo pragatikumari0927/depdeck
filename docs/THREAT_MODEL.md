@@ -4,6 +4,33 @@
 
 Depdeck accepts a local `package.json`, reads local cache data, calls the public npm registry, and writes JSON or self-contained HTML. The CLI and stdio MCP server share an assessment pipeline. Depdeck does not install packages or execute package scripts.
 
+### Cargo declaration inventory
+
+Explicit Cargo requests select one local package before initializing npm.
+Treat TOML as untrusted. Bound the file, declaration count, projected fields
+and HTML. Open the regular manifest through the selected directory handle.
+Never follow declared paths or Git sources, invoke Cargo or execute build
+scripts. Default requests skip the lockfile and all registry caches. Return source kinds
+without Git URLs, paths or raw TOML diagnostics. Reports still contain local
+package names, aliases and requirements. Handle them as project data.
+
+Only explicit Cargo weights permit bounded reads of adjacent Cargo.lock
+and local public crates.io cache files. The operator controls the cache
+root. Never take cache paths from a tool request or project file. A caller
+can learn whether an exact public archive is locally available. Treat the
+lockfile as untrusted. A checksum match establishes consistency with that
+file, not independent publisher authenticity. Hash the same bounded
+bytes that will be parsed. Reject invalid, linked and unsafe archive entries,
+truncated streams and over-budget inputs. Do not extract or download.
+See [limits](SPEC.md#optional-direct-crate-measurements). Reports include
+user-supplied display labels. Avoid sensitive information in these titles.
+
+Use the same HTML escaping, CLI alias checks and exclusive MCP output
+creation as npm. The selected directory and filesystem are operator inputs.
+Local paths on mounted storage may still depend on the operating system's
+network filesystem. The reader cannot guarantee an immutable snapshot while
+another process edits a file in place.
+
 [GitHub enrichment](SPEC.md#github-enrichment) is an explicit network
 boundary. Treat npm repository declarations as untrusted. Only a validated
 owner and repository may select the path under `https://api.github.com/repos/`.
@@ -17,8 +44,8 @@ judgment.
 - User files and local cache data must remain private and intact.
 - Registry data must not control local command execution or escape the output document.
 - CLI and MCP output must represent incomplete data clearly.
-- The network boundary is between the local process and the public npm registry. Registry responses are untrusted.
-- The filesystem boundary includes the manifest, cache directory, and requested output path. Local files may be malformed or hostile.
+- npm assessments may contact public npm and, with explicit opt-in, the public GitHub API. Treat responses from both as untrusted. Cargo inventory makes no registry requests.
+- The filesystem boundary includes manifests, lockfiles, caches, local crate archives and the requested output path. Local files may be malformed or hostile.
 
 ## Threats and controls
 

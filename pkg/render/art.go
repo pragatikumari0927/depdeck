@@ -3,6 +3,7 @@ package render
 import (
 	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -107,9 +108,11 @@ func artworkFor(name string) (artworkRef, artworkSymbol) {
 		return artworkRef{ID: symbol.ID, Kind: name}, symbol
 	}
 	digest := sha256.Sum256([]byte(name))
-	id := fmt.Sprintf("art-fallback-%x", digest)
+	id := "art-fallback-" + base64.RawURLEncoding.EncodeToString(digest[:])
+	// Use a separate digest byte from the eight that define the pixel shape.
+	palette := [...]string{"#82E9D5", "#FFD3CC", "#D6D0FF", "#FFDB7D"}
 	return artworkRef{ID: id, Kind: "generated"}, artworkSymbol{
-		ID: id, ViewBox: "0 0 16 16", Paths: []artworkPath{{D: pixelPath(digest), Fill: "#F1F5FB"}},
+		ID: id, ViewBox: "0 0 16 16", Paths: []artworkPath{{D: pixelPath(digest), Fill: palette[int(digest[8])%len(palette)]}},
 	}
 }
 

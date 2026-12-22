@@ -5,14 +5,14 @@
 {{ $dep := .Dependency -}}
 <article class="card{{ if eq .Tier.Label "Unknown" }} card--no-data{{ end }}" data-rarity="{{ .Tier.Label }}" data-tag="{{ $dep.Tag }}">
   <div class="rarity"><span class="rarity-label">{{ .Tier.Label }}</span>{{ template "seal" .Tier.Seal }}</div>
-  <div class="card-art" aria-hidden="true"><svg class="package-art" data-artwork="{{ .ArtworkKind }}" viewBox="{{ .ArtworkViewBox }}" aria-hidden="true" focusable="false"><use href="#{{ .ArtworkID }}"></use></svg></div>
-  <div class="card-body">
   <header>
   {{ if .Grouped }}<h4 class="name">{{ $dep.Name }}</h4>{{ else }}<h3 class="name">{{ $dep.Name }}</h3>{{ end }}
   <p class="version"><span>Declared version</span> {{ $dep.Version }}</p>
   {{ with $dep.ResolvedVersion }}<p class="resolved"><span>Resolved version</span> {{ . }}</p>{{ end }}
   {{ with .TagLabel }}<p class="tag">{{ . }}</p>{{ end }}
   </header>
+  <div class="card-art" aria-hidden="true"><svg class="package-art" data-artwork="{{ .ArtworkKind }}" viewBox="{{ .ArtworkViewBox }}" aria-hidden="true" focusable="false"><use href="#{{ .ArtworkID }}"></use></svg></div>
+  <div class="card-body">
   {{ if .LocalPath }}<p class="resolved"><strong>Local workspace reference</strong> · {{ .LocalPath }}</p>{{ else }}<dl class="stats">
   <div><dt>Weekly downloads</dt>{{ with $dep.WeeklyDownloads }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
   <div><dt>Assessed version published</dt>{{ with .Published }}<dd>{{ . }}</dd>{{ else }}<dd class="unavailable">Unavailable</dd>{{ end }}</div>
@@ -41,12 +41,31 @@
   {{- end }}{{ end }}
   </div>
   </article>{{ end -}}
-<!DOCTYPE html>
+{{ define "cargo-card" -}}
+<article class="card cargo-card" data-tag="{{ .Role }}">
+  <div class="rarity">{{ .RoleLabel }}{{ if eq .OptionalLabel "Yes" }} · Optional{{ end }}</div>
+    <header>
+      <h3 class="name">{{ .Name }}</h3>
+      {{ if ne .Name .Package }}<p class="resolved"><span>Crate</span> <bdi class="crate-name">{{ .Package }}</bdi></p>{{ end }}
+      <p class="version"><span>Requirement</span> {{ if .Requirement }}{{ .Requirement }}{{ else }}Not specified here{{ end }}</p>
+    </header>
+  <div class="card-art" aria-hidden="true"><svg class="package-art" viewBox="0 0 16 16" focusable="false"><use href="#{{ .ArtworkID }}"></use></svg></div>
+  <div class="card-body">
+    <dl class="stats">
+      <div><dt>Target</dt><dd>{{ if .Target }}{{ .Target }}{{ else }}All targets{{ end }}</dd></div>
+      <div><dt>Source</dt><dd>{{ .SourceLabel }}</dd></div>
+      <div><dt>Optional</dt><dd>{{ .OptionalLabel }}</dd></div>
+      {{ if ne .SizeStatus "not_requested" }}<div><dt>Package contents</dt><dd>{{ if .Size }}{{ .Content }}{{ else }}Unavailable{{ end }}</dd></div>
+      <div><dt>Compressed archive</dt><dd>{{ if .Size }}{{ .Archive }}{{ else }}Unavailable{{ end }}</dd></div>{{ end }}
+    </dl>
+  </div>
+</article>{{ end -}}
+{{ $count := len .Cards }}{{ if .Cargo }}{{ $count = len .Cargo.Cards }}{{ end }}<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ if .WorkspaceTitle }}{{ .WorkspaceTitle }} · {{ end }}depdeck</title>
+  <title>{{ if .ProjectLabel }}{{ .ProjectLabel }} · {{ else if .Cargo }}{{ .Cargo.Package.Name }} · Cargo · {{ else if .WorkspaceTitle }}{{ .WorkspaceTitle }} · {{ end }}depdeck</title>
   <style>
     :root {
       color-scheme: dark;
@@ -69,11 +88,11 @@
       --space-2: 8px;
       --space-3: 12px;
       --space-4: 16px;
-      --notice-panel: #432F36;
+      {{ if not .Cargo }}--notice-panel: #432F36;
       --notice-ink: #FFE7D4;
       --notice-crest: #FFD783;
       --notice-crest-ink: #3A231A;
-      --seal-size: 24px;
+      --seal-size: 24px;{{ end }}
     }
     * { box-sizing: border-box; }
     body {
@@ -116,40 +135,29 @@
       border: 1px solid #D9E5F2;
       box-shadow: inset -2px -2px #617798;
       text-align: center;
-      line-height: 12px;
+      font: bold 12px/12px monospace;
     }
     .window-content { padding: clamp(12px, 2vw, 24px); }
     .masthead {
       display: flex;
       align-items: center;
       gap: var(--space-4);
-      padding-block: var(--space-2) var(--space-4);
-      border-bottom: 1px dashed var(--archive-line);
+      padding: 0 0 var(--space-3) 8px;
     }
-    .brand-mark {
-      display: grid;
-      flex: none;
-      place-items: center;
-      width: clamp(42px, 6vw, 68px);
-      aspect-ratio: 1;
-      border: 3px solid #FFF1BC;
-      background: #EAB745;
-      color: #16263B;
-      box-shadow: inset 0 0 0 3px #926021, 3px 3px #0A1020;
-      font: 900 clamp(1.4rem, 4vw, 2.4rem)/1 var(--font-display);
-    }
+    .brand-mark { flex: none; width: clamp(48px, 6vw, 80px); height: auto; }
     .masthead > div { min-width: 0; overflow-wrap: anywhere; }
     .masthead h1 {
       font: 900 clamp(2rem, 5vw, 3.6rem)/1 var(--font-display);
-      letter-spacing: -0.08em;
+      letter-spacing: -0.035em;
     }
     .masthead h1 span { color: var(--archive-focus); }
     .masthead p { margin-top: var(--space-1); color: var(--archive-muted); }
+    .horizon { flex: none; width: min(42%, 34rem); margin-left: auto; align-self: end; }
     .status-line {
       display: flex;
       align-items: center;
       gap: var(--space-2);
-      margin-block: var(--space-3) var(--space-4);
+      margin-bottom: var(--space-4);
       padding: var(--space-2) var(--space-3);
       background: #102D31;
       border: 1px solid #507B75;
@@ -165,8 +173,19 @@
       box-shadow: 0 0 0 2px #2B6152;
     }
     .workspace, .collection, .sidebar { min-width: 0; }
-    .workspace { display: grid; gap: var(--space-4); }
-    .sidebar { display: grid; gap: var(--space-3); align-content: start; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+    .sidebar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; }
+    .reference { min-width: 0; overflow-wrap: anywhere; }
+    .reference summary {
+      cursor: pointer;
+      padding: 12px;
+      background: var(--archive-raised);
+      color: var(--rarity-rare);
+      font: 700 .875rem/1.45 var(--font-display);
+    }
+    .reference[open] summary { margin-bottom: 8px; }
+    .reference summary:hover { background: #304969; }
+    .reference-body { display: grid; gap: var(--space-3); align-items: start; }
     .panel { border: 1px solid var(--archive-line); background: var(--archive-surface); }
     .panel h2 {
       padding: var(--space-2) var(--space-3);
@@ -177,8 +196,8 @@
     .summary {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-2);
-      padding: var(--space-3);
+      gap: 1px;
+      background: #344963;
     }
     .summary div {
       display: flex;
@@ -187,7 +206,6 @@
       gap: var(--space-1);
       min-width: 0;
       padding: var(--space-2) var(--space-1);
-      border: 1px solid var(--archive-line);
       background: var(--archive-panel);
       text-align: center;
     }
@@ -196,13 +214,16 @@
       color: var(--archive-muted);
     }
     .summary dt { max-width: 100%; overflow-wrap: anywhere; }
+    .summary div { box-shadow: inset 0 3px var(--tier-ink, var(--archive-focus)); }
+    .summary [data-rarity] dd { color: var(--tier-ink); }
     .summary dd { font: 700 1.2rem/1.2 var(--font-display); color: var(--archive-focus); }
-    [data-rarity="Common"] { --tier-ink: var(--rarity-common); }
+{{ if not .Cargo }}    [data-rarity="Common"] { --tier-ink: var(--rarity-common); }
     [data-rarity="Rare"] { --tier-ink: var(--rarity-rare); }
     [data-rarity="Epic"] { --tier-ink: var(--rarity-epic); }
     [data-rarity="Legendary"] { --tier-ink: var(--rarity-legendary); }
     [data-rarity="Unknown"] { --tier-ink: var(--rarity-unknown); }
     .seal-library { position: absolute; overflow: hidden; }
+    .rarity .rarity-seal { --seal-size: 20px; color: #26324A; }
     .rarity-seal {
       display: block;
       width: var(--seal-size);
@@ -211,7 +232,7 @@
       shape-rendering: crispEdges;
       color: var(--tier-ink);
     }
-{{ if not .WorkspaceTitle }}
+{{ end }}{{ if and (not .WorkspaceTitle) (or (not .Cargo) .Cargo.Weights) }}
     .weight {
       font-size: .875rem;
       overflow-wrap: anywhere;
@@ -234,7 +255,8 @@
     .weight li { margin-top: 8px; }
     .weight li::marker, .weight data { font: 700 .875rem var(--font-display); color: var(--rarity-rare); }
     .weight li div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 6px; align-items: baseline; }
-    .weight bdi { font-weight: 650; }
+    .weight bdi { font-weight: 650; min-width: 0; }
+    .weight data { margin-inline-start: auto; }
     .weight meter { display: block; width: 100%; height: 14px; }
     @media (forced-colors: active) {
       .weight meter, .weight h2::before { display: none; }
@@ -243,7 +265,7 @@
     .weight meter::-webkit-meter-optimum-value {
       background: repeating-linear-gradient(90deg, var(--rarity-rare) 0 9px, #267384 9px 11px);
     }
-{{ end }}
+{{ end }}{{ if not .Cargo }}
     .atlas-description {
       padding: var(--space-2) var(--space-3) 0;
       color: var(--archive-muted);
@@ -263,7 +285,6 @@
       gap: 0 var(--space-2);
       padding: var(--space-1) var(--space-2);
       border: 1px solid var(--archive-line);
-      border-inline-start: 3px solid var(--tier-ink);
       background: var(--archive-panel);
     }
     .atlas-label, .atlas-count {
@@ -279,13 +300,17 @@
       line-height: 1.4;
     }
     .atlas-range { display: block; color: var(--archive-ink); }
-    .collection-jump {
+{{ end }}    .collection-jump {
       margin-inline-start: auto;
       color: var(--archive-focus);
       font: 700 0.8125rem/1.4 var(--font-display);
       text-underline-offset: 0.2em;
     }
-    .collection-title { font: 700 1rem/1.35 var(--font-display); }
+    .finder:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; color: var(--archive-muted); font-weight: 600; }
+    #find { flex: 1 1 8em; min-width: 0; width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--archive-line); border-radius: 0; background: var(--page); color: var(--archive-ink); font: 1rem var(--font-display); color-scheme: dark; }
+    #find:focus-visible { outline: 2px solid var(--archive-focus); outline-offset: 2px; }
+    .collection-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .collection-title { font: 700 1.125rem/1.35 var(--font-display); }
     .collection-toolbar {
       display: flex;
       align-items: center;
@@ -313,6 +338,8 @@
     .filters button[aria-pressed="true"] {
       color: #191604;
       background: var(--archive-focus);
+      text-decoration: underline;
+      text-underline-offset: .25em;
       border-color: #BF902C;
       box-shadow: inset 2px 2px #C28E34, inset -1px -1px #FFF0B7;
     }
@@ -320,13 +347,13 @@
     .filters button:active {
       box-shadow: inset 2px 2px #080F22, inset -1px -1px #A6B6CE;
     }
-    .filters button:focus-visible, .collection-jump:focus-visible, .collection-title:focus {
+    .reference summary:focus-visible, .filters button:focus-visible, .collection-jump:focus-visible, .collection-title:focus {
       outline: 2px solid var(--archive-focus);
       outline-offset: 2px;
     }
     @media (forced-colors: active) {
       .filters button[aria-pressed="true"] { border: 3px double ButtonText; }
-      .filters button:focus-visible, .collection-jump:focus-visible, .collection-title:focus {
+      .reference summary:focus-visible, .filters button:focus-visible, .collection-jump:focus-visible, .collection-title:focus {
         outline-color: Highlight;
       }
     }
@@ -334,9 +361,10 @@
       html { scroll-behavior: auto; }
     }
     .view-count, .footer { font: 600 0.8125rem/1.4 var(--font-display); color: var(--archive-muted); }
-    .deck { display: grid; gap: var(--space-3); }
+    .deck { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
     .card {
       min-width: 0;
+      contain: inline-size;
       display: flex;
       flex-direction: column;
       overflow-wrap: anywhere;
@@ -353,47 +381,51 @@
       padding: var(--space-1) var(--space-2);
       background: var(--tier-ink);
       color: #182033;
-      font: 800 0.8125rem/1.35 var(--font-display);
+      font: 800 0.875rem/1.35 var(--font-display);
     }
-    .rarity .rarity-seal { --seal-size: 20px; color: #26324A; }
     .card-art {
       position: relative;
       display: grid;
       place-items: center;
       overflow: hidden;
       aspect-ratio: 2 / 1;
-      background:
-        repeating-linear-gradient(0deg, #ffffff13 0 1px, transparent 1px 12px),
-        repeating-linear-gradient(90deg, #ffffff13 0 1px, transparent 1px 12px),
-        linear-gradient(135deg, #263A55, #12182D 80%);
-      border-block: 2px solid #0B1423;
+      background: radial-gradient(#495F80 1px, transparent 1px) center / 16px 16px, #101D31;
+      border-block: 2px solid var(--page);
     }
     .card-art::before, .card-art::after {
       content: "";
       position: absolute;
-      pointer-events: none;
+      color: var(--tier-ink);
     }
-    .card-art::before { inset: var(--space-2); border: 1px dashed var(--archive-line); }
-    .card-art::after {
-      width: 32%;
+    .card-art::before {
+      height: 84%;
       aspect-ratio: 1;
-      border: 6px solid var(--tier-ink);
-      opacity: 0.25;
-      transform: rotate(45deg);
+      background: currentColor;
+      opacity: .13;
+      clip-path: polygon(0 25%,10% 25%,10% 10%,25% 10%,25% 0,75% 0,75% 10%,90% 10%,90% 25%,100% 25%,100% 75%,90% 75%,90% 90%,75% 90%,75% 100%,25% 100%,25% 90%,10% 90%,10% 75%,0 75%);
     }
-    .card-art .package-art {
+    .card-art::after {
+      width: 4px;
+      height: 4px;
+      top: 30%;
+      left: 17%;
+      background: currentColor;
+      box-shadow: 0 4px, 0 -4px, 4px 0, -4px 0, 16px 16px, -9px 58px;
+    }
+    .card:nth-child(even) .card-art::after { left: auto; right: 17%; top: 38%; }
+    .package-art {
       z-index: 1;
       width: clamp(56px, 28%, 96px);
       max-height: 80%;
       overflow: visible;
-      filter: drop-shadow(4px 4px #101525);
       shape-rendering: crispEdges;
     }
+    .card header { padding: 10px 12px; }
     .card-body { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
-    .name { font: 800 clamp(1rem, 1.6vw, 1.2rem)/1.25 var(--font-display); }
+    .name { font: 800 clamp(1.125rem, 1.6vw, 1.3rem)/1.25 var(--font-display); }
     .version, .resolved { margin-top: var(--space-1); font: 0.8125rem/1.35 var(--font-display); }
     .version span, .resolved span { color: var(--archive-muted); }
-    .tag {
+    {{ if not .Cargo }}.tag {
       display: inline-block;
       margin-top: var(--space-1);
       padding-inline: var(--space-1);
@@ -401,14 +433,18 @@
       color: var(--archive-ink);
       font: 700 0.75rem/1.5 var(--font-display);
     }
-    .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
-    .stats div { padding: var(--space-2); border: 1px solid var(--archive-line); background: var(--archive-panel); }
-    .stats div:last-child { grid-column: 1 / -1; }
+    {{ end }}.stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1px;
+      background: #344963;
+    }
+    .stats div { padding: var(--space-2); background: var(--archive-panel); }
+    {{ if .Cargo }}.stats div:first-child{{ else }}.stats div:last-child{{ end }} { grid-column: 1 / -1; }
     .stats dd { margin-top: var(--space-1); font: 700 0.875rem/1.3 var(--font-display); }
-    .stats .unavailable { color: var(--archive-muted); font-weight: 400; }
+    {{ if not .Cargo }}.stats .unavailable { color: var(--archive-muted); font-weight: 400; }
     .journal {
       padding: var(--space-2);
-      border-inline-start: 3px solid var(--tier-ink);
       background: var(--archive-raised);
       font-size: 0.875rem;
     }
@@ -446,26 +482,43 @@
     .notice-label { color: var(--notice-ink); font: 700 0.75rem/1.4 var(--font-display); }
     .notice :is(h4, h5) { margin-top: var(--space-1); color: inherit; font: 750 0.9375rem/1.35 var(--font-html); }
     .notice p { margin-top: var(--space-1); }
-    .empty-deck, .filter-empty { color: var(--archive-muted); }
+    {{ end }}.empty-deck, .filter-empty { color: var(--archive-muted); }
     .footer {
       margin-top: var(--space-4);
       padding-top: var(--space-3);
       border-top: 1px dashed var(--archive-line);
     }
     @media (max-width: 639px) {
+      .masthead { flex-wrap: wrap; gap: 10px 16px; }
+      .masthead > div { flex: 1 1 55%; }
+      .masthead h1 { font-size: clamp(1.5rem, 8vw, 2rem); }
+      .horizon { width: min(80%, 16rem); }
+      .status-line { flex-wrap: wrap; }
+      .status-line span { flex: 1 1 9rem; }
+      .summary div { flex-direction: row-reverse; justify-content: center; flex-wrap: wrap; }
+      .collection-jump { min-height: 44px; display: inline-flex; align-items: center; }
+      .card header, .card-body { padding: 8px; }
+      .window-content { padding: 10px; }
+      .status-line { padding: 2px 8px; margin-bottom: 8px; }
+      .workspace { gap: 10px; }
+      .masthead { padding-left: 0; }
+      .summary div { padding-block: 5px; }
+      .sidebar { gap: var(--space-2); }
       .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
     }
-    @media (min-width: 375px) and (max-width: 1023px) {
-      .summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 4rem), 1fr)); }
+    @media (min-width: 640px) and (max-width: 1023px) {
+      .summary { grid-template-columns: repeat({{ if .Cargo }}4{{ else }}3{{ end }}, minmax(0, 1fr)); }
+      .reference-body { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
     }
     @media (min-width: 640px) {
       .deck { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (min-width: 1024px) {
-      .workspace { grid-template-columns: 15rem minmax(0, 1fr); }
+      .workspace { grid-template-columns: minmax(0, 1fr) 15rem; }
+      .sidebar { grid-area: 1 / 2; }
     }
     @media (min-width: 1280px) {
-      .workspace { grid-template-columns: 16rem minmax(0, 1fr); }
+      .workspace { grid-template-columns: minmax(0, 1fr) 16rem; }
       .deck { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
 {{ if .Sections }}    .workspace-nav { margin-block: 0 var(--space-4); }
@@ -476,13 +529,33 @@
       outline: 2px solid var(--archive-focus);
       outline-offset: 3px;
     }
+    .card:not([hidden]) ~ .section-no-match { display: none; }
     .workspace-section + .workspace-section { margin-top: var(--space-4); }
     .workspace-section-heading { margin-bottom: var(--space-2); }
-{{ end }}  </style>
+{{ end }}  {{ if .Cargo }}
+    .seal-library { position: absolute; overflow: hidden; }
+    .cargo-card, .summary div:nth-child(2) { --tier-ink: #ffca8b; }
+    .summary div:nth-child(3) { --tier-ink: var(--rarity-epic); }
+    .summary div:nth-child(4) { --tier-ink: var(--rarity-rare); }
+    .summary dd { color: var(--tier-ink, var(--archive-focus)); }
+    .summary div:not(:first-child) dt::before { color: var(--tier-ink); margin-inline-end: 5px; }
+    .summary div:nth-child(2) dt::before { content: "▶" / ""; }
+    .summary div:nth-child(3) dt::before { content: "◆" / ""; }
+    .summary div:nth-child(4) dt::before { content: "■" / ""; }
+    .cargo-card .rarity::after { content: ""; width: 11px; height: 11px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
+    .cargo-card[data-tag="dev"] .rarity::after { clip-path: polygon(50% 0,100% 50%,50% 100%,0 50%); }
+    .cargo-card[data-tag="build"] .rarity::after { clip-path: none; }
+    .weight small { display: block; color: var(--archive-muted); font-size: .8125rem; }
+    .cargo-card[data-tag="dev"] { --tier-ink: #e0a6ff; }
+    .cargo-card[data-tag="build"] { --tier-ink: #87f2ff; }
+    .cargo-guide p { margin: var(--space-3); font-size: .9rem; }
+
+  {{ end }}</style>
+  <noscript><style>.collection-toolbar, .back-link { display: none; }</style></noscript>
 </head>
 <body>
   <svg class="seal-library" aria-hidden="true" focusable="false" width="0" height="0">
-    <symbol id="seal-legendary" viewBox="0 0 12 12">
+    {{ if not .Cargo }}<symbol id="seal-legendary" viewBox="0 0 12 12">
       <path fill="currentColor" d="M0 3h2v1h-2zM10 3h2v1h-2zM0 4h3v1h-3zM5 4h2v2h-2zM5 7h2v1h-2zM9 4h3v1h-3zM1 5h3v1h-3zM8 5h3v1h-3zM1 6h10v1h-10zM2 7h2v1h-2zM8 7h2v1h-2zM2 8h8v2h-8zM2 11h8v1h-8z"/>
       <path fill="#fffef0" d="M5 0h2v1h-2zM5 2h2v1h-2zM4 1h4v1h-4zM4 7h1v1h-1zM7 7h1v1h-1z"/>
     </symbol>
@@ -502,7 +575,7 @@
       <path fill="currentColor" d="M2 0h6v1h-6zM1 1h2v2h-2zM7 1h2v1h-2zM8 2h2v2h-2zM8 10h2v2h-2zM6 4h3v1h-3zM5 5h2v1h-2zM4 6h2v2h-2z"/>
       <path fill="#fffef0" d="M4 9h2v2h-2z"/>
     </symbol>
-    {{ range .ArtworkSymbols }}
+    {{ end }}{{ range .ArtworkSymbols }}
     <symbol id="{{ .ID }}" viewBox="{{ .ViewBox }}">
       {{ range .Paths }}<path d="{{ .D }}" fill="{{ .Fill }}"/>{{ end }}
     </symbol>
@@ -516,71 +589,140 @@
     </div>
     <div class="window-content">
       <header class="masthead">
-        <span class="brand-mark" aria-hidden="true">D</span>
-        <div>{{ if .WorkspaceTitle }}<h1>{{ .WorkspaceTitle }}</h1><p>Direct dependencies grouped by workspace.</p>{{ else }}<h1>depdeck<span aria-hidden="true">_</span></h1><p>Your project's direct dependencies, collected.</p>{{ end }}</div>
+        {{/* Keep this static inline mark in sync with docs/assets/depdeck-logo.svg. */}}
+        <svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false">
+          <path d="M32 8h64v8h16v16h8v64h-8v16H96v8H32v-8H16V96H8V32h8V16h16z" fill="#0B1423" stroke="#FFDF79" stroke-width="4" stroke-linejoin="miter"/>
+          <path d="M66 24h20v6h8v6h6v39h-6v6h-8v6H66v-6h-6V30h6z" fill="#273F73" stroke="#87F2FF" stroke-width="4" stroke-linejoin="miter"/>
+          <path d="M34 30h38v6h6v56h-6v6H34v-6h-6V36h6z" fill="#F1F5FB" stroke="#FFDF79" stroke-width="4" stroke-linejoin="miter"/>
+          <path d="M36 36h34v7H36z" fill="#273F73"/>
+          <path d="M42 49h14v5h7v5h5v20h-5v5h-7v5H42z M50 58v22h5v-4h5V62h-5v-4z" fill="#0B1423" fill-rule="evenodd"/>
+          <path d="M30 66h48v6H30z" fill="#87F2FF"/>
+          <path d="M78 63h8v12h-8z" fill="#FFDF79"/>
+        </svg>
+        <div>
+          <h1>{{ if .ProjectLabel }}{{ .ProjectLabel }}{{ else if .Cargo }}{{ .Cargo.Package.Name }}{{ else if .WorkspaceTitle }}{{ .WorkspaceTitle }}{{ else }}depdeck<span aria-hidden="true">_</span>{{ end }}</h1>
+          {{ if .Cargo }}<p>Cargo package · <strong>{{ .Cargo.Package.Name }}</strong>{{ with .Cargo.Package.Version }} · {{ . }}{{ end }} · All declared targets</p>
+          {{ else if .WorkspaceTitle }}<p>Direct dependencies grouped by workspace.</p>
+          {{ else }}<p>Your project's direct dependencies, collected.</p>{{ end }}
+        </div>
+        <svg class="horizon" viewBox="0 0 160 30" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+          <path fill="#85E3ED" d="M12 14h1v1h-1zM34 5h1v1h-1zM61 10h1v1h-1zM85 2h1v1h-1zM122 6h1v1h-1zM145 2h1v1h-1zM70 3h1v3h-1zM69 4h3v1h-3zM133 9h1v3h-1zM132 10h3v1h-3z"/>
+          <path fill="#FFDF79" d="M96 4h8v1h2v2h2v2h1v4H91V9h1V7h2V5h2zM91 14h18v2H91z"/>
+          <path fill="#FF976D" d="M91 17h18v2H91zM93 20h14v2H93z"/>
+          <path fill="#63579F" d="M24 23v-2h9v-2h6v-2h6v-2h7v-2h8v2h5v2h9v-2h4v-2h4v2h3v2h4v2h4v2h5v2h7v-2h5v-2h3v-2h3v-2h5v-2h4v2h4v2h9v8H24z"/>
+          <path fill="#38598A" d="M0 30v-2h8v-2h6v-2h4v-2h4v-2h4v-2h4v-2h4v2h4v2h4v2h8v2h7v-2h6v-2h6v2h6v2h47v-3h9v-2h8v-2h6v-2h5v2h10v13z"/>
+          <path fill="#FCAC80" d="M92 24h16v1H92zM97 26h13v1H97zM91 28h12v1H91z"/>
+          {{ if .Cargo }}<path fill="#10213A" d="M29 21h44l-5 6H34zM33 13h6v8h-6z"/>
+          <path fill="#FFCA8B" d="M41 15h8v5h-8zM50 9h8v5h-8z"/><path fill="#87F2FF" d="M50 15h8v5h-8zM34 14h4v2h-4zM39 28h25v1H39z"/><path fill="#E0A6FF" d="M59 15h8v5h-8z"/>{{ end }}
+          <path fill="#78D5DE" d="M68 25h17v1H68zM76 28h11v1H76zM114 27h14v1h-14zM44 27h15v1H44z"/>
+          <path fill="#23717C" d="M18 30v-2h10v-2h6v-2h4v-2h2v-3h2v-3h1v3h2v3h2v2h6v2h8v2h11v2zM112 30v-2h6v-2h6v-2h5v-2h3v-4h2v-3h2v-3h1v3h2v3h2v3h10v9z"/>
+          <path fill="#0A1628" d="M129 30v-3h7v-2h5v-4h-2v-2h2v-4h2v-4h1v4h2v4h2v3h3v-4h-3v-2h2v-4h2V8h2V4h1v4h2v4h2v4h1v14z"/>
+        </svg>
       </header>
       <p class="status-line">
         <span>Archive ready{{ if .Unknown }} · {{ .Unknown }} without a verified rank{{ end }}</span>
-        {{ if .Cards }}<a class="collection-jump" href="#collection-heading">Jump to Cards</a>{{ end }}
+        {{ if $count }}<a class="collection-jump" href="#collection-heading">Jump to Cards</a>{{ end }}
       </p>
       <div class="workspace">
         <div class="sidebar">
           <section class="panel" aria-labelledby="summary-heading">
-            <h2 id="summary-heading">Collection summary</h2>
+            <h2 id="summary-heading">{{ if .Cargo }}Cargo Atlas{{ else }}Collection summary · {{ .TagCount }} {{ if eq .TagCount 1 }}Tag{{ else }}Tags{{ end }}{{ end }}</h2>
             <dl class="summary">
-              <div><dt>Cards</dt><dd>{{ len .Cards }}</dd></div>
-              <div><dt>Legendary</dt><dd>{{ .Legendary }}</dd></div>
-              <div><dt>Unknown</dt><dd>{{ .Unknown }}</dd></div>
-              <div><dt>Tags</dt><dd>{{ .TagCount }}</dd></div>
+              <div><dt>Cards</dt><dd>{{ $count }}</dd></div>
+              {{ if .Cargo }}<div><dt>Runtime</dt><dd>{{ .Cargo.Normal }}</dd></div>
+              <div><dt>Development</dt><dd>{{ .Cargo.Dev }}</dd></div>
+              <div><dt>Build</dt><dd>{{ .Cargo.Build }}</dd></div>
+              {{ else }}{{ range .Atlas }}<div data-rarity="{{ .Label }}"><dt>{{ .Label }}</dt><dd>{{ .Count }}</dd></div>
+              {{ end }}{{ end }}
             </dl>
           </section>
-          {{ if not .WorkspaceTitle }}
-          <section class="weight panel" aria-labelledby="weight-heading">
-            <h2 id="weight-heading">Package weight</h2>
-            <p class="weight-coverage">{{ .Weight.Known }} of {{ len .Cards }} known · {{ .Weight.Unavailable }} unavailable</p>
-            {{ if .Weight.Largest }}
-            <p>Up to five largest unpacked packages across all Tags.</p>
-            <ol>
-              {{ range .Weight.Largest }}
-              <li><div><bdi>{{ .Name }}</bdi> <data value="{{ .UnpackedSizeBytes }}">{{ .PackageSize }}</data></div>
-                {{ if $.Weight.Max }}<meter aria-hidden="true" max="{{ $.Weight.Max }}" value="{{ .UnpackedSizeBytes }}"></meter>{{ end }}</li>
+          <details class="reference" open>
+            <summary>{{ if .Cargo }}{{ if .Cargo.Weights }}Package weight &amp; {{ end }}Cargo guide{{ else }}{{ if not .WorkspaceTitle }}Package weight &amp; {{ end }}Rarity Atlas{{ end }}</summary>
+            <div class="reference-body">
+              {{ if .Cargo }}
+              {{ if .Cargo.Weights }}
+              <section class="weight panel" aria-labelledby="weight-heading">
+                <h2 id="weight-heading">Package weight</h2>
+                <p class="weight-coverage">{{ .Cargo.Known }} of {{ $count }} {{ if eq $count 1 }}Card{{ else }}Cards{{ end }} measured · {{ .Cargo.Verified }} distinct crate {{ if eq .Cargo.Verified 1 }}version{{ else }}versions{{ end }}</p>
+                {{ if .Cargo.Ranked }}
+                <p>Up to five direct crates by file contents. Each version counts once across roles and targets.</p>
+                <ol>
+                  {{ range .Cargo.Ranked }}
+                  <li><div><bdi>{{ .Package }}</bdi> <data value="{{ .Bytes }}">{{ .Content }}</data></div>
+                    {{ if $.Cargo.Max }}<meter aria-hidden="true" max="{{ $.Cargo.Max }}" value="{{ .Bytes }}"></meter>{{ end }}
+                    <small>{{ .Version }} · {{ .Archive }} compressed</small></li>
+                  {{ end }}
+                </ol>
+                {{ else }}<p>Unavailable · No verified local archives.</p>{{ end }}
+                <p>Only direct files in checksum-matched archives count. Installed size and transitive crates are excluded.</p>
+              </section>
               {{ end }}
-            </ol>
-            <p>Only files in each npm release count. The selected version may differ from your lockfile. This view excludes separate dependencies and disk usage.</p>
-            {{ else if .Cards }}<p>No unpacked sizes reported.</p>
-            {{ else }}<p>No direct packages to compare.</p>{{ end }}
-          </section>
-          {{ end }}
-          <section class="rarity-atlas panel" aria-labelledby="rarity-atlas-heading">
-            <h2 id="rarity-atlas-heading">Rarity Atlas</h2>
-            <p class="atlas-description">Thresholds use weekly npm downloads. Counts cover all Cards in the Deck.</p>
-            <ul class="atlas-list" role="list">
-              {{ range .Atlas }}
-              <li class="atlas-row" data-rarity="{{ .Label }}">
-                {{ template "seal" .Seal }}
-                <strong class="atlas-label">{{ .Label }}</strong>
-                <span class="atlas-count">{{ .Count }} {{ if eq .Count 1 }}Card{{ else }}Cards{{ end }}</span>
-                <div class="atlas-details">
-                  <strong class="atlas-range">{{ .Downloads }}</strong>
-                  <span>{{ .Explanation }}</span>
-                </div>
-              </li>
+              <section class="panel cargo-guide" aria-labelledby="guide-heading">
+                <h2 id="guide-heading">Reading this Deck</h2>
+                {{ if not .ProjectLabel }}<p>The title comes from <code>package.name</code> in Cargo.toml. It can differ from the folder name.</p>{{ end }}
+                <p>Direct declarations · Each Card shows one role and target scope. The same crate can appear more than once.</p>
+                {{ if .Cargo.Weights }}<p>Unavailable means the lockfile or local archive could not verify a size. No downloads were made.</p>
+                {{ else }}<p>For package weight, use <code>--cargo-weights</code> or set <code>cargo_weights</code> to true in MCP.</p>{{ end }}
+                <p><strong>Rarity</strong> uses weekly npm downloads. Cargo Cards show their roles instead.</p>
+              </section>
+              {{ else }}
+              {{ if not .WorkspaceTitle }}
+              <section class="weight panel" aria-labelledby="weight-heading">
+                <h2 id="weight-heading">Package weight</h2>
+                <p class="weight-coverage">{{ .Weight.Known }} of {{ len .Cards }} known · {{ .Weight.Unavailable }} unavailable</p>
+                {{ if .Weight.Largest }}
+                <p>Up to five largest unpacked packages across all Tags.</p>
+                <ol>
+                  {{ range .Weight.Largest }}
+                  <li><div><bdi>{{ .Name }}</bdi> <data value="{{ .UnpackedSizeBytes }}">{{ .PackageSize }}</data></div>
+                    {{ if $.Weight.Max }}<meter aria-hidden="true" max="{{ $.Weight.Max }}" value="{{ .UnpackedSizeBytes }}"></meter>{{ end }}</li>
+                  {{ end }}
+                </ol>
+                <p>Only files in each npm release count. The selected version may differ from your lockfile. This view excludes separate dependencies and disk usage.</p>
+                {{ else if .Cards }}<p>No unpacked sizes reported.</p>
+                {{ else }}<p>No direct packages to compare.</p>{{ end }}
+              </section>
               {{ end }}
-            </ul>
-          </section>
+              <section class="rarity-atlas panel" aria-labelledby="rarity-atlas-heading">
+                <h2 id="rarity-atlas-heading">Rarity Atlas</h2>
+                <p class="atlas-description">Thresholds use weekly npm downloads. Counts cover all Cards in the Deck.</p>
+                <ul class="atlas-list" role="list">
+                  {{ range .Atlas }}
+                  <li class="atlas-row" data-rarity="{{ .Label }}">
+                    {{ template "seal" .Seal }}
+                    <strong class="atlas-label">{{ .Label }}</strong>
+                    <span class="atlas-count">{{ .Count }} {{ if eq .Count 1 }}Card{{ else }}Cards{{ end }}</span>
+                    <div class="atlas-details">
+                      <strong class="atlas-range">{{ .Downloads }}</strong>
+                      <span>{{ .Explanation }}</span>
+                    </div>
+                  </li>
+                  {{ end }}
+                </ul>
+              </section>{{ end }}
+            </div>
+          </details>
         </div>
         <section class="collection" aria-labelledby="collection-heading">
-          <h2 id="collection-heading" class="collection-title" tabindex="-1">Dependency Cards</h2>
+          <div class="collection-head">
+            <h2 id="collection-heading" class="collection-title" tabindex="-1">Dependency Cards</h2>
+            <label class="finder" for="find" hidden>Find by name<input type="search" id="find" autocomplete="off" spellcheck="false"></label>
+          </div>
           <div class="collection-toolbar">
             <div class="filters" role="group" aria-label="Filter Cards by dependency group">
               <button type="button" data-filter="" aria-pressed="true">All Cards</button>
-              <button type="button" data-filter="dependencies" aria-pressed="false">Runtime</button>
+              {{ if .Cargo }}<button type="button" data-filter="normal" aria-pressed="false">Runtime</button>
+              <button type="button" data-filter="dev" aria-pressed="false">Development</button>
+              <button type="button" data-filter="build" aria-pressed="false">Build</button>{{ else }}<button type="button" data-filter="dependencies" aria-pressed="false">Runtime</button>
               <button type="button" data-filter="devDependencies" aria-pressed="false">Development</button>
-              <button type="button" data-filter="optionalDependencies" aria-pressed="false">Optional</button>
+              <button type="button" data-filter="optionalDependencies" aria-pressed="false">Optional</button>{{ end }}
             </div>
-            <p id="view-count" class="view-count" role="status">{{ len .Cards }} of {{ len .Cards }} in view</p>
+            <p id="view-count" class="view-count" role="status">{{ $count }} of {{ $count }} in view</p>
           </div>
-{{ if .Sections }}          <nav class="workspace-nav" aria-label="Workspace sections">
+{{ if .Cargo }}          <div class="deck">
+            {{ range .Cargo.Cards }}{{ template "cargo-card" . }}{{ else }}<p class="empty-deck">No direct declarations in this package.</p>{{ end }}
+          </div>
+{{ else if .Sections }}          <nav class="workspace-nav" aria-label="Workspace sections">
             <ul>{{ range .Sections }}<li><a href="#{{ .ID }}">{{ .Path }}{{ with .Name }} · {{ . }}{{ end }}</a></li>{{ end }}</ul>
           </nav>
           {{ range .Sections }}
@@ -588,6 +730,7 @@
             <h3 id="{{ .ID }}" class="workspace-section-heading" tabindex="-1">{{ .Path }}{{ with .Name }} · {{ . }}{{ end }}</h3>
             <div class="deck">
               {{ range .Cards }}{{ template "card" . }}{{ else }}<p class="empty-deck">No direct dependencies in this section.</p>{{ end }}
+              {{ if .Cards }}<p class="section-no-match">No matches in this section.</p>{{ end }}
             </div>
           </section>
           {{ end }}
@@ -601,35 +744,53 @@
 {{ end }}          <p id="filter-empty" class="filter-empty" hidden>No Cards match this filter.</p>
         </section>
       </div>
-      <footer class="footer">Offline Deck · Rarity tracks downloads · Chaos tracks publish recency</footer>
+      <footer class="footer">{{ if $count }}<span class="back-link"><a class="collection-jump" href="#collection-heading">Back to filters</a> · </span>{{ end }}Offline Deck · {{ if .Cargo }}Cargo.toml · Direct declarations only{{ else }}Rarity tracks downloads · Chaos tracks publish recency{{ end }}</footer>
     </div>
   </main>
   <script>
     (function () {
+      if (typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches) {
+        document.querySelector(".reference").open = false;
+      }
       var filters = document.querySelector(".filters");
       if (!filters) return;
       var cards = document.querySelectorAll(".card");
       var active = filters.querySelector('[aria-pressed="true"]');
       var count = document.getElementById("view-count");
       var empty = document.getElementById("filter-empty");
+      var finder = document.getElementById("find");
+      if (cards.length) {
+        finder.closest("label").hidden = false;
+        finder.addEventListener("input", update);
+      }
       filters.addEventListener("click", function (event) {
         var btn = event.target.closest("[data-filter]");
         if (!btn || !filters.contains(btn) || btn === active) return;
-        var tag = btn.getAttribute("data-filter");
         active.setAttribute("aria-pressed", "false");
         btn.setAttribute("aria-pressed", "true");
         active = btn;
+        update();
+      });
+      function matches(card, query) {
+        if (card.querySelector(".name").textContent.toLowerCase().includes(query)) return true;
+        var crate = card.querySelector(".crate-name");
+        return !!crate && crate.textContent.toLowerCase().includes(query);
+      }
+      function update() {
+        var tag = active.getAttribute("data-filter");
+        var query = finder.value.trim().toLowerCase();
         var visible = 0;
         for (var i = 0; i < cards.length; i++) {
           var card = cards[i];
           var show = tag === "" || card.getAttribute("data-tag") === tag;
+          if (show && query) show = matches(card, query);
           if (card.hidden === show) card.hidden = !show;
           if (show) visible++;
         }
         var status = visible + " of " + cards.length + " in view";
         if (count.textContent !== status) count.textContent = status;
         empty.hidden = visible !== 0 || cards.length === 0;
-      });
+      }
     })();
   </script>
 </body>

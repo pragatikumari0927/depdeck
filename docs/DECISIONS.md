@@ -34,6 +34,7 @@ Index only. Reasoning lives in `docs/adr/`.
 | D-028 | Report selected npm package unpacked size on successful assessments | [0028](adr/0028-npm-unpacked-package-size.md) |
 | D-031 | Opt-in CLI npm Workspace Deck | [0031](adr/0031-opt-in-npm-workspace-deck.md) |
 | D-032 | Opt-in GitHub repository facts | [0032](adr/0032-opt-in-github-enrichment.md) |
+| D-038 | Offline Cargo declarations on both faces | [0038](adr/0038-offline-cargo-inventory.md) |
 
 ## Standing conventions
 

@@ -32,12 +32,16 @@ func checkDeckOutput(root *os.Root, output string) error {
 	return nil
 }
 
-func writeDeckFile(ctx context.Context, root *os.Root, output string, deps []types.Dependency) (renderDeckData, error) {
+func writeDeckFile(ctx context.Context, root *os.Root, output string, deps []types.Dependency, display render.Options) (renderDeckData, error) {
 	var html bytes.Buffer
-	if err := render.Render(deps, &html); err != nil {
+	if err := display.Render(deps, &html); err != nil {
 		return renderDeckData{}, errors.New("could not render the Deck")
 	}
 
+	return writeHTML(ctx, root, output, html.Bytes(), len(deps))
+}
+
+func writeHTML(ctx context.Context, root *os.Root, output string, html []byte, cards int) (renderDeckData, error) {
 	if err := ctx.Err(); err != nil {
 		return renderDeckData{}, err
 	}
@@ -62,8 +66,8 @@ func writeDeckFile(ctx context.Context, root *os.Root, output string, deps []typ
 		}
 	}()
 
-	written, err := file.Write(html.Bytes())
-	if err != nil || written != html.Len() {
+	written, err := file.Write(html)
+	if err != nil || written != len(html) {
 		return renderDeckData{}, errors.New("could not write the complete Deck")
 	}
 	if err := file.Sync(); err != nil {
@@ -79,7 +83,7 @@ func writeDeckFile(ctx context.Context, root *os.Root, output string, deps []typ
 
 	return renderDeckData{
 		Output: filepath.ToSlash(output),
-		Cards:  len(deps),
+		Cards:  cards,
 		Bytes:  written,
 	}, nil
 }

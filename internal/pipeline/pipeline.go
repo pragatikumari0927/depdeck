@@ -49,6 +49,11 @@ func (o Options) ready() (Options, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	return o.WithRegistry()
+}
+
+// WithRegistry initializes the npm client once per MCP server or CLI request.
+func (o Options) WithRegistry() (Options, error) {
 	if o.Registry == nil || o.GitHub {
 		if o.Cache == nil {
 			var err error

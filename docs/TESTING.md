@@ -49,6 +49,33 @@ the GitHub Actions tab.
 
 For each ticket, record commands and results in its completion notes. Do not claim a check passed if it did not run.
 
+## Cargo declarations
+
+Run `go test ./... -run 'Cargo|TestReleaseBinaryOffline' -count=1` and
+`go test ./pkg/parser -run '^$' -fuzz '^FuzzCargoManifest$' -fuzztime=5s`.
+The process test uses the built CLI and an SDK stdio session without a
+usable npm cache. Check the independent declaration values, both envelope
+identities, identical HTML and refusal to overwrite. Parser tests cover
+quoted target tables, aliases, malformed and duplicate TOML, and limits.
+
+For local acceptance, copy only the selected package's Cargo.toml and
+Cargo.lock to a disposable directory. Do not install or compile the package.
+For casefile-exec 0.1.0, expect five normal Cards and one development Card.
+Both Windows declarations of windows-sys survive, and libc retains its Linux
+selector on every host. Compare CLI --out - with MCP cargo-deck.html.
+Check filters, keyboard focus, offline loading and no npm rank or policy.
+Manually select **Runtime** in `cargo-deck.html` and enter part of a visible
+Card’s local name in **Find by name**. Only matching Runtime Cards should
+remain. Clear the field to restore all Runtime Cards. Cargo Atlas totals
+should stay fixed throughout.
+
+For opt-in measurements use a temporary CARGO_HOME and a synthetic archive.
+Compare `--cargo-weights` with `cargo_weights: true`. Verify compressed bytes
+and regular file contents independently. Repeated roles share one ranking
+entry. Compare HTML with matching `--project-label` and `project_label`.
+Run `go test ./pkg/parser ./pkg/render ./cmd/depdeck -run 'Cargo|TestReleaseBinaryOffline' -count=1`.
+No real cache contents are required.
+
 ## Package weight and HTML size
 
 Run the [renderer tests](../pkg/render/render_test.go) and benchmark from the repository root.
@@ -107,6 +134,10 @@ the HTML messages and the original JSON error kinds and publish date.
 
 ## Pixel Archive browser regression
 
+Run `node --test scripts/deck-filter.test.cjs` to check the inline script
+without a browser. It tests how name search combines with group filters,
+updates the visible count and handles zero matches.
+
 The `browser` job in the test workflow runs an offline Chromium regression on
 pushes to main, tag pushes, pull requests and manual dispatch. The required `quality-gate` depends on it.
 The job uses Node 24.22.3, the Playwright version pinned in
@@ -130,6 +161,10 @@ The browser check covers:
 - Requests stay within the local HTML file and embedded data URLs.
 - Runtime, Development, Optional, and All Cards filters, including hidden
   Card layout and unchanged Rarity Atlas totals.
+- On both npm Decks, typing `<SCRIPT>` in **Find by name** matches only
+  the Card with literal `<script>` in its name.
+- At 390 CSS pixels, the reference panels start folded. Keyboard users can
+  open them with Space and keep focus on the control after resizing.
 - Under every filter the root Deck shows **Package weight** with
   `3 of 7 known · 4 unavailable`, followed by `optional-rare` (512 KiB),
   `runtime-legendary` (240 KiB) and `vite` (0 B). The Workspace Deck omits

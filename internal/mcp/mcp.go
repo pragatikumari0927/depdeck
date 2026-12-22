@@ -9,22 +9,26 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pragatikumari0927/depdeck/internal/pipeline"
 	"github.com/pragatikumari0927/depdeck/pkg/flavor"
 	"github.com/pragatikumari0927/depdeck/pkg/registry"
+	"github.com/pragatikumari0927/depdeck/pkg/render"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
 
 const maxFrameBytes = 16 << 20
 
 type listArgs struct {
-	GitHub bool        `json:"github"`
-	Path   string      `json:"path"`
-	Tag    types.Tag   `json:"tag"`
-	Flavor flavor.Mode `json:"flavor"`
+	GitHub       bool        `json:"github"`
+	CargoWeights bool        `json:"cargo_weights"`
+	Ecosystem    string      `json:"ecosystem"`
+	Path         string      `json:"path"`
+	Tag          types.Tag   `json:"tag"`
+	Flavor       flavor.Mode `json:"flavor"`
 }
 
 type cardArgs struct {
@@ -38,15 +42,21 @@ type checkArgs struct {
 }
 
 type renderDeckArgs struct {
-	GitHub bool        `json:"github"`
-	Path   string      `json:"path"`
-	Out    string      `json:"out"`
-	Flavor flavor.Mode `json:"flavor"`
+	GitHub       bool        `json:"github"`
+	ProjectLabel *string     `json:"project_label"`
+	CargoWeights bool        `json:"cargo_weights"`
+	Ecosystem    string      `json:"ecosystem"`
+	Path         string      `json:"path"`
+	Out          string      `json:"out"`
+	Flavor       flavor.Mode `json:"flavor"`
 }
 
 // New registers the assessment tools and the canonical HTML Deck renderer.
 func New(opt pipeline.Options) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "depdeck", Version: types.BuildVersion}, nil)
+	npm := sync.OnceValues(opt.WithRegistry)
+	ecosystem := map[string]any{"type": "string", "enum": []string{"npm", "cargo"}}
+	weights := map[string]any{"type": "boolean", "description": "Cargo only. Verify direct exact pins against Cargo.lock and cached public .crate files without downloads."}
 	requiredString := map[string]any{"type": "string", "minLength": 1}
 	flavorEnum := map[string]any{"type": "string", "enum": []flavor.Mode{flavor.Rule, flavor.None}}
 	github := map[string]any{"type": "boolean", "description": "Opt in to public repository stars. Sends the npm-declared owner and repo to GitHub."}
@@ -54,13 +64,33 @@ func New(opt pipeline.Options) *mcp.Server {
 		types.TagDependencies, types.TagDevDependencies, types.TagOptionalDependencies,
 	}}
 
-	register(server, "list_deck", "List assessment data for direct dependencies in a project's root package.json. Use path for the project directory or manifest, tag to select one dependency group, and flavor to choose rule or none. Results include Fetch errors when npm data is unavailable. Set github to true to request public stars for repositories declared by npm.",
-		"path", map[string]any{"path": requiredString, "tag": tagEnum, "flavor": flavorEnum, "github": github},
+	register(server, "list_deck", "List direct dependencies in a root package.json by default. Use tag for one npm group and flavor for rule or none. Results include npm Fetch errors. For offline Cargo.toml declarations across all targets, set ecosystem to cargo and omit tag and flavor. Set cargo_weights to true to verify exact direct pins and measure cached public crates without downloading. For npm, set github to true to request public stars for repositories declared by npm.",
+		"path", map[string]any{"path": requiredString, "ecosystem": ecosystem, "cargo_weights": weights, "tag": tagEnum, "github": github, "flavor": flavorEnum},
 		func(ctx context.Context, args listArgs) (any, error) {
+			if args.Ecosystem == "cargo" && args.GitHub {
+				return nil, errors.New("omit github for Cargo. GitHub enrichment requires npm repository metadata")
+			}
+			if args.CargoWeights && args.Ecosystem != "cargo" {
+				return nil, errors.New("set ecosystem to cargo for cargo_weights")
+			}
+			if args.Ecosystem == "cargo" {
+				if args.Tag != "" || args.Flavor != "" {
+					return nil, errors.New("omit tag and flavor for Cargo declarations")
+				}
+				p, err := pipeline.ReadCargo(ctx, args.Path, args.CargoWeights)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = p.Root.Close() }()
+				return p.Data, nil
+			}
 			if strings.TrimSpace(args.Path) == "" {
 				return nil, errors.New("set path to a project directory or a package.json file")
 			}
-			requestOpt := opt
+			requestOpt, err := npm()
+			if err != nil {
+				return nil, errors.New("could not initialize the npm cache")
+			}
 			requestOpt.Flavor = args.Flavor
 			requestOpt.GitHub = args.GitHub
 			requestOpt.Tag = args.Tag
@@ -77,7 +107,10 @@ func New(opt pipeline.Options) *mcp.Server {
 			if !registry.ValidPackageName(args.Name) {
 				return nil, errors.New("use an npm package name such as react or @scope/package")
 			}
-			requestOpt := opt
+			requestOpt, err := npm()
+			if err != nil {
+				return nil, errors.New("could not initialize the npm cache")
+			}
 			requestOpt.Flavor = args.Flavor
 			requestOpt.GitHub = args.GitHub
 			dep, err := pipeline.GetCard(ctx, args.Name, requestOpt)
@@ -93,7 +126,10 @@ func New(opt pipeline.Options) *mcp.Server {
 			if strings.TrimSpace(args.Path) == "" {
 				return nil, errors.New("set path to a project directory or a package.json file")
 			}
-			requestOpt := opt
+			requestOpt, err := npm()
+			if err != nil {
+				return nil, errors.New("could not initialize the npm cache")
+			}
 			requestOpt.Flavor = flavor.Rule
 			check, err := pipeline.Check(ctx, args.Path, requestOpt)
 			if err != nil {
@@ -102,22 +138,61 @@ func New(opt pipeline.Options) *mcp.Server {
 			return check, nil
 		})
 
-	register(server, "render_deck", "Create a self-contained Pixel Archive HTML Deck from a project's direct dependencies using depdeck's canonical renderer. Use when the user wants the visual Deck, rather than recreating HTML from assessment data. This may contact npm. Writes a new .html file under the project directory and never overwrites an existing file; out is an optional relative path and defaults to deck.html. Returns the relative output path, Card count, and byte size. Set github to true to request public stars for repositories declared by npm.",
+	register(server, "render_deck", "Create a self-contained Pixel Archive HTML Deck in the project. npm is the default and may contact npm. Use project_label for an optional display title. For offline Cargo.toml declarations, set ecosystem to cargo and omit flavor. Set cargo_weights to true to measure verified local public crates. Use out for a new relative .html file. Defaults to deck.html for npm or cargo-deck.html for Cargo. Never overwrites a file. Returns relative path, Card count and byte size. For npm, set github to true to request public stars for repositories declared by npm.",
 		"path", map[string]any{
-			"path":   requiredString,
-			"github": github,
-			"out":    map[string]any{"type": "string", "description": "Optional new .html path relative to the project directory; defaults to deck.html."},
-			"flavor": flavorEnum,
+			"path":      requiredString,
+			"github":    github,
+			"ecosystem": ecosystem, "cargo_weights": weights,
+			"project_label": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "description": "Optional display title, at most 256 UTF-8 bytes. Does not affect package identity."},
+			"out":           map[string]any{"type": "string", "description": "Optional new .html path relative to the project directory; defaults to deck.html for npm or cargo-deck.html for Cargo."},
+			"flavor":        flavorEnum,
 		},
 		func(ctx context.Context, args renderDeckArgs) (any, error) {
+			if args.Ecosystem == "cargo" && args.GitHub {
+				return nil, errors.New("omit github for Cargo. GitHub enrichment requires npm repository metadata")
+			}
+			if args.CargoWeights && args.Ecosystem != "cargo" {
+				return nil, errors.New("set ecosystem to cargo for cargo_weights")
+			}
 			if strings.TrimSpace(args.Path) == "" {
 				return nil, errors.New("set path to a project directory or a package.json file")
+			}
+			if args.Ecosystem == "cargo" && args.Out == "" {
+				args.Out = "cargo-deck.html"
+			}
+			var display render.Options
+			if args.ProjectLabel != nil {
+				if !render.ValidLabel(*args.ProjectLabel) {
+					return nil, errors.New("use 1 to 256 bytes of visible text for project_label")
+				}
+				display.ProjectLabel = *args.ProjectLabel
 			}
 			output, err := cleanDeckOutput(args.Out)
 			if err != nil {
 				return nil, err
 			}
-			requestOpt := opt
+			if args.Ecosystem == "cargo" {
+				if args.Flavor != "" {
+					return nil, errors.New("omit flavor for Cargo declarations")
+				}
+				p, err := pipeline.ReadCargo(ctx, args.Path, args.CargoWeights)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = p.Root.Close() }()
+				if err := checkDeckOutput(p.Root, output); err != nil {
+					return nil, err
+				}
+				html, err := display.Cargo(p.Data)
+				if err != nil {
+					return nil, err
+				}
+				return writeHTML(ctx, p.Root, output, html, len(p.Data.Declarations))
+			}
+			requestOpt, err := npm()
+			if err != nil {
+				return nil, errors.New("could not initialize the npm cache")
+			}
 			requestOpt.Flavor = args.Flavor
 			requestOpt.GitHub = args.GitHub
 			project, err := pipeline.ReadRoot(args.Path)
@@ -136,7 +211,7 @@ func New(opt pipeline.Options) *mcp.Server {
 			if err != nil {
 				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
 			}
-			result, err := writeDeckFile(ctx, root, output, deps)
+			result, err := writeDeckFile(ctx, root, output, deps, display)
 			if err != nil {
 				return nil, err
 			}

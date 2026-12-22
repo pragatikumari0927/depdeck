@@ -22,7 +22,7 @@ import (
 
 const maxWorkspaceHTML = 2 << 20
 
-func runWorkspaceScan(ctx context.Context, path, target string, jsonMode bool, opt pipeline.Options, stdout, stderr io.Writer) int {
+func runWorkspaceScan(ctx context.Context, path, target string, jsonMode bool, opt pipeline.Options, display render.Options, stdout, stderr io.Writer) int {
 	root, err := workspaceRoot(path)
 	if err != nil {
 		reportAssessmentError(stderr, err)
@@ -67,7 +67,7 @@ func runWorkspaceScan(ctx context.Context, path, target string, jsonMode bool, o
 
 	// Complete the size check before writing to either output destination.
 	var html workspaceHTML
-	if err := render.Workspace(data, &html); err != nil {
+	if err := display.Workspace(data, &html); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}

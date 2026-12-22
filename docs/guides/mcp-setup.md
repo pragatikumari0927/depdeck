@@ -39,6 +39,8 @@ shared client configuration.
 
 To build the latest source, follow the
 [README source install](../../README.md#try-the-pixel-archive-from-main).
+For [offline Cargo inventory](#read-a-cargo-package-offline) and custom
+HTML titles, use a checkout that includes those unreleased changes.
 
 `PATH` is the list of directories a process searches for executables. If
 `depdeck --version` succeeds in your client's environment, continue to
@@ -387,8 +389,8 @@ client, and how to remove the new configuration.
 ## Verify the tools
 
 Look for these four tools under the `depdeck` entry. Some clients show a
-server prefix before each name. Use an absolute path to a project directory
-or its `package.json` for project operations.
+server prefix before each name. The table shows the default npm behavior.
+Use an absolute path to a project directory or its `package.json`.
 
 | Tool | Required input | What it returns |
 | --- | --- | --- |
@@ -451,7 +453,61 @@ when no stars are available. For a saved Deck, call `render_deck` with
 HTML file (schema `1.1`). `check_deck` does not accept `github`.
 See [GitHub enrichment](../SPEC.md#github-enrichment) for the lookup rules.
 
+### Read a Cargo package offline
+
+Published v1.1.0 lacks Cargo support and custom titles. Point the client at
+the executable built from this checkout and reload it. Check that
+`list_deck` and `render_deck` offer `ecosystem` and `cargo_weights`.
+Only `render_deck` offers `project_label`.
+
+Call `list_deck` with the absolute path to one local package directory or
+its `Cargo.toml`. Select a member directly if the workspace root has no
+`[package]` table. Omit `tag` and `flavor`. Cargo stays offline, so leave
+out `github` or set it to `false`. Setting it to `true` rejects the request
+before reading the project. Both `get_card` and `check_deck` remain npm-only.
+
+```json
+{"path": "/home/me/atlas", "ecosystem": "cargo"}
+```
+
+Read `data.declarations` for one entry per declaration across all targets
+(schema `1.6`). A crate can appear in multiple roles. This call skips the
+lockfile and cache. It neither runs Cargo nor contacts a registry.
+
+To create `cargo-deck.html` beside the manifest and request local crate
+measurements, call `render_deck` with these arguments.
+
+```json
+{
+  "path": "/home/me/atlas",
+  "ecosystem": "cargo",
+  "cargo_weights": true,
+  "project_label": "Atlas"
+}
+```
+
+If the file exists, choose a new relative `.html` path in `out` inside the
+project. The result reports `data.output`, `data.cards` and the HTML file's
+`data.bytes` (schema `1.1`). For npm or Cargo, `project_label` changes only
+the HTML title. Use 1–256 UTF-8 bytes of nonblank text without control
+characters. The label leaves the filename and package identity unchanged.
+
+For sizes in JSON, add `"cargo_weights": true` to the `list_deck` example.
+Measurements need an exact direct pin such as `=1.2.3`, a matching adjacent
+`Cargo.lock` v4 entry and a cached public crate that passes checksum
+verification. Neither tool downloads crates. For `size_status` of `verified`,
+read `size.archive_bytes` for compressed bytes and `size.content_bytes`
+for regular file contents. Keep measured zeros separate from `unavailable`.
+For example, if one verified crate version appears in both Runtime and
+Build, count two measured Cards and one entry in the weight ranking.
+See the [Cargo inventory contract](../SPEC.md#cargo-inventory) for limits.
+
 ### Compare package sizes
+
+The steps below apply to npm. For [Cargo](#read-a-cargo-package-offline),
+use `data.declarations` and rank distinct pairs of `package` and
+`locked_version` by verified `size.content_bytes`. Keep `size.archive_bytes`
+separate. It measures the compressed local archive.
 
 Published v1.1.0 predates package sizes. Point your client at a
 [source build](../../README.md#try-the-pixel-archive-from-main) that includes
@@ -504,6 +560,6 @@ vulnerability scanner for security findings.
 | Server exits or the client waits for a URL | Select local stdio and check the executable and its single `mcp` argument. Inspect the client's MCP diagnostics. `scan` and `check` are one-shot CLI commands. |
 | Looks idle in a terminal | The process waits for protocol messages. Start the tool from the MCP client and check the tool inventory there. |
 | Server configured but tools missing | Check the scope, enable the server, review any trust or policy prompt, and start a new session or reload the client. |
-| Project path or manifest error | Use an absolute directory or `package.json` path accessible from the server's filesystem. Recheck Windows versus WSL paths. |
+| Project path or manifest error | Use an absolute directory or manifest path accessible to the server. Check Windows versus WSL paths. For `Cargo.toml`, set `ecosystem` to `cargo` explicitly. |
 | Tool responds with Fetch errors | The connection worked. Check access to public npm and explain unavailable facts separately from policy flags. |
 | Agent only accepts a remote URL | Use a client that launches stdio processes, or run `depdeck scan --json .` or `depdeck check --json .` in an accessible terminal. |

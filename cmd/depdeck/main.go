@@ -14,8 +14,6 @@ import (
 	"github.com/pragatikumari0927/depdeck/internal/cli"
 	mcpface "github.com/pragatikumari0927/depdeck/internal/mcp"
 	"github.com/pragatikumari0927/depdeck/internal/pipeline"
-	"github.com/pragatikumari0927/depdeck/pkg/cache"
-	"github.com/pragatikumari0927/depdeck/pkg/registry"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
 
@@ -77,17 +75,6 @@ func dispatch(ctx context.Context, args []string, opt pipeline.Options) int {
 	if len(args) != 1 {
 		_, _ = fmt.Fprintln(os.Stderr, "depdeck mcp takes no arguments. Run depdeck mcp --help for usage.")
 		return 2
-	}
-	if opt.Registry == nil {
-		if opt.Cache == nil {
-			store, err := cache.New("")
-			if err != nil {
-				_, _ = fmt.Fprintln(os.Stderr, err)
-				return 2
-			}
-			opt.Cache = store
-		}
-		opt.Registry = registry.New(opt.Cache, nil)
 	}
 	if err := mcpface.ServeStdio(ctx, opt); err != nil && !errors.Is(err, context.Canceled) {
 		_, _ = fmt.Fprintln(os.Stderr, "MCP session:", err)
