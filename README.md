@@ -224,6 +224,20 @@ For an agent, see [GitHub stars over MCP](docs/guides/mcp-setup.md#look-up-githu
 The [GitHub contract](docs/SPEC.md#github-enrichment) covers lookup limits
 and cache behavior.
 
+### See peer and bundled declarations (unreleased)
+
+The [npm appendix](docs/SPEC.md#dependency-appendix) shows which packages a project expects its host to provide and which
+ones it plans to bundle. Published v1.1.0 does not include this option.
+
+```sh
+depdeck scan --include peer,bundled .
+depdeck scan --include peer --json .
+```
+
+For MCP, add `"include": ["peer", "bundled"]` to `list_deck` or `render_deck`.
+These root declarations add no npm requests and do not affect Card counts
+or Check. They cannot confirm what was installed or packed.
+
 ### Scan an npm workspace
 
 Source builds with the [Workspace Deck feature](docs/SPEC.md#workspace-deck)

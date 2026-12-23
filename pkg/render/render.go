@@ -18,7 +18,7 @@ import (
 //go:embed templates/deck.html
 var deckHTML string
 
-var deckTpl = template.Must(template.New("deck").Parse(deckHTML))
+var deckTpl = template.Must(template.New("deck").Funcs(template.FuncMap{"peerStatus": peerStatus}).Parse(deckHTML))
 
 type rarityTier struct {
 	Label       string
@@ -91,6 +91,7 @@ func ValidLabel(s string) bool {
 type deckView struct {
 	ProjectLabel   string
 	Cargo          *cargoView
+	Additional     *types.Appendix
 	WorkspaceTitle string
 	Sections       []sectionView
 	Cards          []deckCard
@@ -178,12 +179,28 @@ func Render(deps []types.Dependency, w io.Writer) error {
 
 // Render writes a root npm Deck with an optional display label.
 func (opt Options) Render(deps []types.Dependency, w io.Writer) error {
+	return opt.Deck(types.DeckData{Dependencies: deps}, w)
+}
+
+// Deck renders an npm roster and its optional declaration appendix.
+func (opt Options) Deck(data types.DeckData, w io.Writer) error {
+	deps := data.Dependencies
 	deck := newDeckBuilder()
 	deck.view.ProjectLabel = opt.ProjectLabel
 	deck.view.Cards = make([]deckCard, 0, len(deps))
 	deck.addCards(cardEntries(deps), false)
 	deck.view.Weight = rankPackages(deck.view.Cards)
-	return deckTpl.Execute(w, deck.view)
+	deck.view.Additional = data.Additional
+	if data.Additional == nil {
+		return deckTpl.Execute(w, deck.view)
+	}
+	// Don't emit a partial page to stdout if the opt-in Deck exceeds its budget.
+	var out appendixHTML
+	if err := deckTpl.Execute(&out, deck.view); err != nil {
+		return err
+	}
+	_, err := out.buf.WriteTo(w)
+	return err
 }
 
 // Workspace writes one Deck with an ordered section per workspace roster.

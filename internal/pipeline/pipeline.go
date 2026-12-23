@@ -108,12 +108,12 @@ func ManifestPath(path string) (string, error) {
 }
 
 // ReadRoot resolves one input for assessment and output protection.
-func ReadRoot(path string) (parser.RootProject, error) {
+func ReadRoot(path string, include []string) (parser.RootProject, error) {
 	manifest, err := ManifestPath(path)
 	if err != nil {
 		return parser.RootProject{}, err
 	}
-	project, err := parser.ParseRoot(manifest)
+	project, err := parser.ParseRootWithAppendix(manifest, include)
 	if err != nil {
 		return parser.RootProject{}, &ManifestError{Path: manifest, error: err}
 	}
@@ -125,23 +125,24 @@ func Run(ctx context.Context, path string, opt Options) ([]types.Dependency, err
 	if err := opt.Flavor.Validate(); err != nil {
 		return nil, err
 	}
-	project, err := ReadRoot(path)
+	project, err := ReadRoot(path, nil)
 	if err != nil {
 		return nil, err
 	}
-	return AssessRoot(ctx, project, opt)
+	data, err := AssessRoot(ctx, project, opt)
+	return data.Dependencies, err
 }
 
 // AssessRoot assesses the already parsed roster after any output checks.
-func AssessRoot(ctx context.Context, project parser.RootProject, opt Options) ([]types.Dependency, error) {
+func AssessRoot(ctx context.Context, project parser.RootProject, opt Options) (types.DeckData, error) {
 	opt, err := opt.ready()
 	if err != nil {
-		return nil, err
+		return types.DeckData{}, err
 	}
 	deps := project.Dependencies
 	sortDependencies(deps)
 	if err := assessAll(ctx, deps, opt); err != nil {
-		return nil, err
+		return types.DeckData{}, err
 	}
 	if opt.Tag != "" {
 		selected := deps[:0]
@@ -153,9 +154,9 @@ func AssessRoot(ctx context.Context, project parser.RootProject, opt Options) ([
 		deps = selected
 	}
 	if err := opt.enrich(ctx, deps); err != nil {
-		return nil, err
+		return types.DeckData{}, err
 	}
-	return deps, nil
+	return types.DeckData{Dependencies: deps, Additional: project.Additional}, nil
 }
 
 func (o Options) enrich(ctx context.Context, deps []types.Dependency) error {

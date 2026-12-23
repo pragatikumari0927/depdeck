@@ -61,10 +61,17 @@ func ParseFile(path string) ([]types.Dependency, error) {
 type RootProject struct {
 	Manifest, Lockfile WorkspaceInput
 	Dependencies       []types.Dependency
+	Additional         *types.Appendix
 }
 
 // ParseRoot reads a single manifest and its optional adjacent lockfile.
 func ParseRoot(path string) (RootProject, error) {
+	return ParseRootWithAppendix(path, nil)
+}
+
+// ParseRootWithAppendix reads selected declaration groups from the same
+// manifest snapshot as the direct dependencies.
+func ParseRootWithAppendix(path string, include []string) (RootProject, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return RootProject{}, fmt.Errorf("stat %q: %w", path, err)
@@ -102,9 +109,16 @@ func ParseRoot(path string) (RootProject, error) {
 		return RootProject{}, fmt.Errorf("parse %q: manifest must be a JSON object", path)
 	}
 	out := directDependencies(*m)
+	var additional *types.Appendix
+	if len(include) > 0 {
+		additional, err = parseAppendix(raw, m.Dependencies, out, include)
+		if err != nil {
+			return RootProject{}, err
+		}
+	}
 	lock := WorkspaceInput{Path: filepath.Join(filepath.Dir(path), "package-lock.json")}
 	readLockfile(&lock, out)
-	return RootProject{Manifest: WorkspaceInput{Path: path, Info: info}, Lockfile: lock, Dependencies: out}, nil
+	return RootProject{Manifest: WorkspaceInput{Path: path, Info: info}, Lockfile: lock, Dependencies: out, Additional: additional}, nil
 }
 
 func directDependencies(m manifest) []types.Dependency {
