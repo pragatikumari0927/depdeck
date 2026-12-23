@@ -11,6 +11,26 @@ import (
 	"testing"
 )
 
+func TestExactWorkspaceKeys(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceManifest(t, root, ".", `{"name":"root","workspaces":["member"],"Workspaces":["other"]}`)
+	writeWorkspaceManifest(t, root, "member", `{
+		"name":"local","Name":"wrong","dependencies":{"lib":"*"},"Dependencies":null
+	}`)
+	writeWorkspaceManifest(t, root, "other", `{"name":"unselected"}`)
+	project, err := ParseWorkspace(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(project.Rosters) != 2 || project.Rosters[1].Path != "member" {
+		t.Fatalf("wrong workspace selection: %+v", project.Rosters)
+	}
+	member := project.Rosters[1]
+	if member.Name != "local" || len(member.Dependencies) != 1 || member.Dependencies[0].Name != "lib" {
+		t.Fatalf("wrong member: %+v", member)
+	}
+}
+
 func TestWorkspaceOfflineFixture(t *testing.T) {
 	root := filepath.Join("..", "..", "testdata", "workspace")
 	project, err := ParseWorkspace(t.Context(), root)

@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/pragatikumari0927/depdeck/internal/jsonfields"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
 
@@ -51,8 +53,15 @@ type WorkspaceProject struct {
 
 type workspaceManifest struct {
 	manifest
-	Name       json.RawMessage `json:"name"`
-	Workspaces json.RawMessage `json:"workspaces"`
+	Name       json.RawMessage
+	Workspaces json.RawMessage
+}
+
+func (m *workspaceManifest) UnmarshalJSON(raw []byte) error {
+	fields := m.fields()
+	fields["name"] = &m.Name
+	fields["workspaces"] = &m.Workspaces
+	return jsonfields.Object(bytes.NewReader(raw), fields)
 }
 
 type workspaceDiscovery struct {

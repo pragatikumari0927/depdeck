@@ -28,6 +28,54 @@ func names(deps []types.Dependency) map[string]types.Dependency {
 	return m
 }
 
+func TestExactManifestKeys(t *testing.T) {
+	t.Parallel()
+	path := writePkg(t, t.TempDir(), `{
+		"Dependencies":{"extra":"*"},
+		"dependencie\u0073":{"app":"1"},
+		"DEPENDENCIES":{"app":"9"},
+		"devDependencies":{"tool":"2"}, "devdependencies":null,
+		"optionalDependencies":{"addon":"3"}, "OptionalDependencies":{"other":"4"}
+	}`)
+	got, err := ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []types.Dependency{
+		{Name: "app", Version: "1", Tag: types.TagDependencies},
+		{Name: "tool", Version: "2", Tag: types.TagDevDependencies},
+		{Name: "addon", Version: "3", Tag: types.TagOptionalDependencies},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("wrong direct declarations: %+v", got)
+	}
+}
+
+func TestExactLockfileKeys(t *testing.T) {
+	for _, tc := range []struct{ name, lock, want string }{
+		{"format", `{"LockfileVersion":3,"packages":{"node_modules/a":{"version":"9"}}}`, ""},
+		{"legacy table", `{"lockfileVersion":1,"Dependencies":{"a":{"version":"9"}}}`, ""},
+		{"legacy pin", `{"lockfileVersion":1,"dependencies":{"a":{"version":"1","Version":"9"}}}`, "1"},
+		{"packages table", `{"lockfileVersion":2,"Packages":{"node_modules/a":{"version":"9"}}}`, ""},
+		{"wrong case only", `{"lockfileVersion":3,"packages":{"node_modules/a":{"VERSION":"9"}}}`, ""},
+		{"escaped pin", `{"lockfileVersion":3,"packages":{"node_modules/a":{"ver\u0073ion":"1","Version":"9"}}}`, "1"},
+		{"invalid lookalike", `{"lockfileVersion":3,"packages":{"node_modules/a":{"version":"1","VERSION":[]}}}`, "1"},
+		{"invalid canonical", `{"lockfileVersion":3,"packages":{"node_modules/a":{"version":42}}}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := writePkg(t, dir, `{"dependencies":{"a":"*"}}`)
+			if err := os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte(tc.lock), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseFile(path)
+			if err != nil || len(got) != 1 || got[0].Version != "*" || got[0].ResolvedVersion != tc.want {
+				t.Fatalf("want declared * and pin %q, got %+v, %v", tc.want, got, err)
+			}
+		})
+	}
+}
+
 func TestSingleDependency(t *testing.T) {
 	t.Parallel()
 	p := writePkg(t, t.TempDir(), `{
