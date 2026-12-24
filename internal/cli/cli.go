@@ -87,6 +87,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	var workspaces *bool
 	var ecosystem, label string
 	var weights bool
+	var include []string
 	if command == "scan" {
 		fs.BoolVar(&weights, "cargo-weights", false, "Measure exact Cargo pins using Cargo.lock and verified local public archives. Never download.")
 		fs.StringVar(&label, "project-label", "", "Set a display title for HTML output only.")
@@ -94,6 +95,13 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		fs.BoolVar(&opt.GitHub, "github", false, "Look up public GitHub stars for repositories declared by npm.")
 		jsonHelp += " This mode skips the HTML Deck."
 		output = fs.String("out", "", "Write the Deck to this file. The default is deck.html beside package.json. Use - for standard output.")
+		fs.Func("include", "Append root declarations: peer, bundled, or peer,bundled.", func(value string) error {
+			if include != nil {
+				return errors.New("use --include once with a comma-separated list")
+			}
+			include = strings.SplitN(value, ",", 3)
+			return nil
+		})
 		workspaces = fs.Bool("workspaces", false, "Scan declared npm workspace members and write workspace-deck.html by default.")
 	}
 	jsonMode := fs.Bool("json", false, jsonHelp)
@@ -155,6 +163,10 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	if fs.NArg() == 1 {
 		path = fs.Arg(0)
 	}
+	if ecosystem == "cargo" && include != nil {
+		_, _ = fmt.Fprintln(stderr, "Omit --include for Cargo. Peer and bundled declarations require npm.")
+		return 2
+	}
 	if command == "scan" && ecosystem != "npm" {
 		if ecosystem != "cargo" {
 			_, _ = fmt.Fprintln(stderr, "Use --ecosystem npm or --ecosystem cargo.")
@@ -176,6 +188,10 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 			return 2
 		}
 		return 0
+	}
+	if include != nil && *workspaces {
+		_, _ = fmt.Fprintln(stderr, "Use --include with a root scan only. Omit --workspaces.")
+		return 2
 	}
 	if *noCache {
 		if opt.Cache == nil {
@@ -217,7 +233,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		return runWorkspaceScan(ctx, path, *output, *jsonMode, opt, display, stdout, stderr)
 	}
 
-	project, err := pipeline.ReadRoot(path)
+	project, err := pipeline.ReadRoot(path, include)
 	if err != nil {
 		reportAssessmentError(stderr, err)
 		return 2
@@ -236,31 +252,31 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 			return 2
 		}
 	}
-	deps, err := pipeline.AssessRoot(ctx, project, opt)
+	data, err := pipeline.AssessRoot(ctx, project, opt)
 	if err != nil {
 		reportAssessmentError(stderr, err)
 		return 2
 	}
-	warnings(deps, stderr)
+	warnings(data.Dependencies, stderr)
 	if *jsonMode {
-		if err := json.NewEncoder(stdout).Encode(types.WrapCards("scan", types.DeckData{Dependencies: deps}, time.Now(), opt.GitHub)); err != nil {
+		if err := json.NewEncoder(stdout).Encode(types.WrapCards("scan", data, time.Now(), opt.GitHub)); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 		return 0
 	}
 	if *output == "-" {
-		if err := display.Render(deps, stdout); err != nil {
+		if err := display.Deck(data, stdout); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 		return 0
 	}
-	if err := replaceHTML(fileTarget, func(w io.Writer) error { return display.Render(deps, w) }, validate); err != nil {
+	if err := replaceHTML(fileTarget, func(w io.Writer) error { return display.Deck(data, w) }, validate); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	_, _ = fmt.Fprintf(stderr, "Wrote %s (%d cards)\n", target, len(deps))
+	_, _ = fmt.Fprintf(stderr, "Wrote %s (%d cards)\n", target, len(data.Dependencies))
 	return 0
 }
 

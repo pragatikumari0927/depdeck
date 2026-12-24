@@ -151,10 +151,14 @@ The test builds a temporary Deck by running
 fixture is synthetic, includes the curated `vite` artwork, generated fallback
 artwork, all five Rarity states, all three dependency groups, degraded Cards,
 and hostile package text. It does not contact npm or use a project cache. The
-test renders the single-Roster and Workspace Deck fixtures twice and compares
+test renders the ordinary, appendix and Workspace Deck fixtures twice and compares
 the output bytes before opening each Deck as a local file in Chromium. The
 Workspace Deck includes a local reference and checks keyboard navigation
-between manifest sections.
+between manifest sections. The appendix fixture checks keyboard disclosure,
+escaped requirements, warning visibility, the 512 KiB limit and filter
+independence. Generate it with `go run ./scripts/browser-fixture --appendix`.
+The offline process tests compare Scan and MCP results and check that
+declarations add no registry requests.
 
 The browser check covers:
 

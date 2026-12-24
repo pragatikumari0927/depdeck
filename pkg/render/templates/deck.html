@@ -521,7 +521,16 @@
       .workspace { grid-template-columns: minmax(0, 1fr) 16rem; }
       .deck { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
-{{ if .Sections }}    .workspace-nav { margin-block: 0 var(--space-4); }
+{{ if .Additional }}    .appendix { margin-top: var(--space-4); overflow-wrap: anywhere; }
+    .appendix p, .appendix summary { padding: var(--space-2) var(--space-3); }
+    .appendix p { color: var(--archive-muted); }
+    .appendix .warning { color: var(--notice-crest); }
+    .appendix summary { cursor: pointer; font: 700 0.9375rem/1.5 var(--font-display); }
+    .appendix summary:focus-visible { outline: 3px solid var(--archive-focus); outline-offset: -3px; }
+    .appendix dl div { display: grid; gap: var(--space-1); border-top: 1px solid var(--archive-line); padding: var(--space-2) var(--space-3); }
+    .appendix dt { font-weight: bold; }
+    @media (min-width: 40rem) { .appendix dl div { grid-template-columns: 2fr 2fr 1fr; } }
+{{ end }}{{ if .Sections }}    .workspace-nav { margin-block: 0 var(--space-4); }
     .workspace-nav ul { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: 0; list-style: none; }
     .workspace-nav a, .workspace-section-heading { overflow-wrap: anywhere; }
     .workspace-nav a { color: var(--archive-ink); }
@@ -744,7 +753,21 @@
 {{ end }}          <p id="filter-empty" class="filter-empty" hidden>No Cards match this filter.</p>
         </section>
       </div>
-      <footer class="footer">{{ if $count }}<span class="back-link"><a class="collection-jump" href="#collection-heading">Back to filters</a> · </span>{{ end }}Offline Deck · {{ if .Cargo }}Cargo.toml · Direct declarations only{{ else }}Rarity tracks downloads · Chaos tracks publish recency{{ end }}</footer>
+{{ with .Additional }}      <section class="panel appendix" aria-labelledby="appendix-title">
+        <h2 id="appendix-title">Additional dependency information</h2>
+        <p>Root package.json declarations. These describe compatibility and packaging plans. They do not confirm installation or archive contents.</p>
+        {{ range .Warnings }}<p class="warning"><strong>Incomplete information.</strong> {{ . }}</p>{{ end }}
+        {{ if not .Entries }}<p>No entries to show.</p>{{ end }}
+        {{ if .Coverage.peer }}<details open>
+          <summary>Peer requirements</summary>
+          <dl>{{ range .Entries }}{{ if eq .Kind "peer" }}<div><dt>{{ .Name }}</dt><dd>{{ or .DeclaredVersion "Any version" }}</dd><dd>{{ peerStatus .Optional }}</dd></div>{{ end }}{{ end }}</dl>
+        </details>{{ end }}
+        {{ if .Coverage.bundled }}<details open>
+          <summary>Bundled declarations</summary>
+          <dl>{{ range .Entries }}{{ if eq .Kind "bundled" }}<div><dt>{{ .Name }}</dt><dd>{{ or .DeclaredVersion "No declared version" }}</dd></div>{{ end }}{{ end }}</dl>
+        </details>{{ end }}
+      </section>
+{{ end }}      <footer class="footer">{{ if $count }}<span class="back-link"><a class="collection-jump" href="#collection-heading">Back to filters</a> · </span>{{ end }}Offline Deck · {{ if .Cargo }}Cargo.toml · Direct declarations only{{ else }}Rarity tracks downloads · Chaos tracks publish recency{{ end }}</footer>
     </div>
   </main>
   <script>

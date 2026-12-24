@@ -16,7 +16,7 @@ import (
 )
 
 func testGitHubOptIn(t *testing.T, cmd func(context.Context, ...string) *exec.Cmd, store *cache.Store) {
-	project := manifest(t, "repo project", `{"dependencies":{"one":"1"},"devDependencies":{"no-repo":"*"}}`)
+	project := manifest(t, "repo project", `{"dependencies":{"one":"1"},"devDependencies":{"no-repo":"*"},"peerDependencies":{"other-host":"^2"},"bundleDependencies":true}`)
 	put := func(source, name, body string) {
 		if err := store.Put(source, name, cache.ClassOK, cache.Entry{Status: 200, FetchedAt: time.Now(), Body: []byte(body)}); err != nil {
 			t.Fatal(err)
@@ -83,6 +83,28 @@ func testGitHubOptIn(t *testing.T, cmd func(context.Context, ...string) *exec.Cm
 	if err != nil || string(b) != html || meta["bytes"] != float64(len(html)) {
 		t.Fatalf("render: %v %v", meta, err)
 	}
+	t.Run("appendix_with_github", func(t *testing.T) {
+		raw, _ := cliResult(t, cmd, 0, "scan", "--github", "--include=peer,bundled", "--json", project)
+		with := check([]byte(raw), "scan", true)
+		query := map[string]any{"path": project, "github": true, "include": []string{"bundled", "peer"}}
+		remote := check(callData(ctx, t, session, "list_deck", query), "list_deck", true)
+		if !reflect.DeepEqual(with, remote) || !reflect.DeepEqual(with["dependencies"], deps) {
+			t.Fatalf("appendix changed enriched roster: %s", raw)
+		}
+		rows := with["additional"].(map[string]any)["entries"].([]any)
+		if len(rows) != 2 || rows[0].(map[string]any)["name"] != "other-host" || rows[1].(map[string]any)["name"] != "one" {
+			t.Fatalf("unexpected declarations: %v", rows)
+		}
+		page, _ := cliResult(t, cmd, 0, "scan", "--github", "--include=peer,bundled", "--project-label", "Root & host", "--out", "-", project)
+		query["project_label"] = "Root & host"
+		query["out"] = "appendix.html"
+		meta := check(callData(ctx, t, session, "render_deck", query), "render_deck", false)
+		saved, err := os.ReadFile(filepath.Join(project, "appendix.html"))
+		if err != nil || string(saved) != page || meta["cards"] != float64(2) || meta["bytes"] != float64(len(page)) ||
+			!strings.Contains(page, "Root &amp; host") || !strings.Contains(page, "other-host") || !strings.Contains(page, "0 stars") {
+			t.Fatalf("combined render: %v %v", meta, err)
+		}
+	})
 	input["tag"] = "devDependencies"
 	filtered := check(callData(ctx, t, session, "list_deck", input), "list_deck", true)
 	if !reflect.DeepEqual(filtered["dependencies"], deps[:1]) {

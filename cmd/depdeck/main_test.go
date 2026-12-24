@@ -166,6 +166,101 @@ func TestReleaseBinaryOffline(t *testing.T) {
 	}
 	t.Run("cargo", func(t *testing.T) { testCargoProcess(t, command) })
 	t.Run("github", func(t *testing.T) { testGitHubOptIn(t, command, store) })
+	t.Run("appendix_rejects_cargo", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte("[package]\nname='demo'\nversion='1.0.0'\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr := cliResult(t, command, 2, "scan", "--ecosystem", "cargo", "--include=peer", dir)
+		if stdout != "" || !strings.Contains(stderr, "--include") {
+			t.Fatalf("unexpected rejection: %q %q", stdout, stderr)
+		}
+		ctx, session := connectMCP(t, command)
+		for _, tool := range []string{"list_deck", "render_deck"} {
+			r, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"path": dir, "ecosystem": "cargo", "include": []string{"peer"}}})
+			if err != nil || !r.IsError || len(r.Content) != 1 || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "include") {
+				t.Fatalf("%s: %+v %v", tool, r, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "cargo-deck.html")); !os.IsNotExist(err) {
+			t.Fatal("created Cargo output")
+		}
+	})
+	t.Run("appendix_overflow", func(t *testing.T) {
+		dir := manifest(t, "over budget", `{"peerDependencies":{"huge":"`+strings.Repeat("x", 512<<10)+`"}}`)
+		out := filepath.Join(dir, "deck.html")
+		if err := os.WriteFile(out, []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{out, "-"} {
+			stdout, stderr := cliResult(t, command, 2, "scan", "--include=peer", "--out", path, dir)
+			if stdout != "" || !strings.Contains(stderr, "512 KiB") {
+				t.Fatalf("overflow: %d stdout bytes, stderr %q", len(stdout), stderr)
+			}
+		}
+		if b, err := os.ReadFile(out); err != nil || string(b) != "original" {
+			t.Fatal("replaced existing output")
+		}
+		ctx, session := connectMCP(t, command)
+		r, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "render_deck", Arguments: map[string]any{"path": dir, "out": "new.html", "include": []string{"peer"}}})
+		if err != nil || !r.IsError || len(r.Content) != 1 || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "512 KiB") {
+			t.Fatalf("MCP overflow: %+v, %v", r, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "new.html")); !os.IsNotExist(err) {
+			t.Fatal("MCP created output")
+		}
+	})
+	t.Run("appendix", func(t *testing.T) {
+		dir := manifest(t, "appendix", `{
+    "dependencies":{"fresh":"^1.0.0"},
+    "peerDependencies":{"fresh":">=1","@demo/host":"^2"},
+    "peerDependenciesMeta":{"@demo/host":{"optional":true}},
+    "bundledDependencies":["fresh","fresh"],
+    "PeerDependencies":{"phantom":"1"}, "PeerDependenciesMeta":null, "BundledDependencies":false
+  }`)
+		var want any
+		if err := json.Unmarshal([]byte(`{
+    "entries":[
+      {"kind":"peer","name":"@demo/host","declared_version":"^2","optional":true,"source":"package.json"},
+      {"kind":"peer","name":"fresh","declared_version":">=1","optional":false,"source":"package.json"},
+      {"kind":"bundled","name":"fresh","declared_version":"^1.0.0","source":"package.json"}
+    ],"coverage":{"peer":"complete","bundled":"complete"},"warnings":[]
+  }`), &want); err != nil {
+			t.Fatal(err)
+		}
+		ctx, session := connectMCP(t, command)
+		include := []string{"peer", "bundled"}
+		t.Run("list", func(t *testing.T) {
+			raw := callData(ctx, t, session, "list_deck", map[string]any{"path": dir, "include": include, "tag": "devDependencies"})
+			got := decodeData[map[string]any](t, raw, "list_deck", "1.0.0-test")
+			if !reflect.DeepEqual(got["additional"], want) || !reflect.DeepEqual(got["dependencies"], []any{}) {
+				t.Fatalf("filtered list: %s", raw)
+			}
+		})
+		raw, _ := cliResult(t, command, 0, "scan", "--json", "--include", "bundled,peer", dir)
+		scan := decodeData[map[string]any](t, []byte(raw), "scan", "1.0.0-test")
+		reply := callData(ctx, t, session, "list_deck", map[string]any{"path": dir, "include": include})
+		list := decodeData[map[string]any](t, reply, "list_deck", "1.0.0-test")
+		if !reflect.DeepEqual(scan, list) || !reflect.DeepEqual(scan["additional"], want) {
+			t.Fatalf("CLI %s, MCP %s", raw, reply)
+		}
+		delete(scan, "additional")
+		plain, _ := cliResult(t, command, 0, "scan", "--json", dir)
+		if !reflect.DeepEqual(scan, decodeData[map[string]any](t, []byte(plain), "scan", "1.0.0-test")) {
+			t.Fatal("direct scan changed")
+		}
+		html, _ := cliResult(t, command, 0, "scan", "--include=peer,bundled", "--out", "-", dir)
+		result := callData(ctx, t, session, "render_deck", map[string]any{"path": dir, "include": include})
+		meta := decodeData[map[string]any](t, result, "render_deck", "1.0.0-test")
+		saved, err := os.ReadFile(filepath.Join(dir, "deck.html"))
+		if err != nil || string(saved) != html || meta["cards"] != float64(1) || meta["bytes"] != float64(len(html)) ||
+			!strings.Contains(html, "@demo/host") || !strings.Contains(html, "Bundled declarations") {
+			t.Fatalf("render parity: %v, %s", err, result)
+		}
+		for _, args := range [][]string{{"scan", "--include="}, {"scan", "--include=peer,peer"}, {"scan", "--include=transitive"}, {"scan", "--include=peer", "--include=bundled"}, {"scan", "--workspaces", "--include=bundled"}, {"check", "--include=peer"}} {
+			cliResult(t, command, 2, append(args, dir)...)
+		}
+	})
 	t.Run("cli", func(t *testing.T) {
 		testManifestOutputGuard(t, command, project)
 		cases := []struct {
@@ -566,6 +661,43 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 		return cmd
 	}
 
+	t.Run("appendix_limit_before_fetch", func(t *testing.T) {
+		names := make([]string, 2001)
+		for i := range names {
+			names[i] = fmt.Sprintf("p%d", i)
+		}
+		raw, err := json.Marshal(map[string]any{"dependencies": map[string]string{"fresh": "1"}, "bundleDependencies": names})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := manifest(t, "too many", string(raw))
+		before := requests.Load()
+		stdout, stderr := cliResult(t, command, 2, "scan", "--no-cache", "--include=bundled", "--out", "-", dir)
+		if stdout != "" || !strings.Contains(stderr, "2000") {
+			t.Fatal("expected row limit before output", stderr)
+		}
+		ctx, session := connectMCP(t, command)
+		for _, tool := range []string{"list_deck", "render_deck"} {
+			r, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"path": dir, "include": []string{"bundled"}}})
+			if err != nil || !r.IsError || len(r.Content) != 1 || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "2000") {
+				t.Fatalf("%s: %+v %v", tool, r, err)
+			}
+		}
+		if requests.Load() != before {
+			t.Fatal("started assessment before checking row bound")
+		}
+		if _, err := os.Stat(filepath.Join(dir, "deck.html")); !os.IsNotExist(err) {
+			t.Fatal("created Deck")
+		}
+	})
+	t.Run("appendix_request_count", func(t *testing.T) {
+		dir := manifest(t, "appendix requests", `{"dependencies":{"fresh":"*"},"peerDependencies":{"host":"*"},"bundleDependencies":["extra"]}`)
+		before := requests.Load()
+		cliResult(t, command, 0, "scan", "--json", "--no-cache", "--include=peer,bundled", dir)
+		if n := requests.Load() - before; n != 2 {
+			t.Fatalf("got %d requests, want only metadata and downloads for fresh", n)
+		}
+	})
 	raw, _ := cliResult(t, command, 0, "scan", "--json", "--no-cache")
 	deck := decodeData[types.DeckData](t, []byte(raw), "scan", "dev")
 	if len(deck.Dependencies) != 2 || deck.Dependencies[0].Rarity != types.RarityLegendary ||
