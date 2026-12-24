@@ -12,7 +12,7 @@ for shipped versions and [the roadmap](PHASES.md) for changes on `main`.
    Manually dispatch [release preflight](../.github/workflows/release-preflight.yml)
    on the candidate ref. Record the run and the tested commit for the six
    archives and the staged macOS Homebrew install.
-3. Use Go 1.27.4 to verify the v1.1.0 build. Install the official prebuilt GoReleaser
+3. Use Go 1.27.5 to verify the v1.1.0 build. Install the official prebuilt GoReleaser
    OSS 2.20.3 and git-cliff 2.14.2 binaries. Verify their SHA-256 digests
    against the upstream release metadata. Install govulncheck 1.10.0.
 4. In a fresh checkout of the exact candidate, confirm `dist/` is absent,
@@ -28,7 +28,7 @@ go mod download
 GOPROXY=off govulncheck -show version ./...
 goreleaser check
 GOPROXY=off goreleaser release --snapshot --skip=publish
-python3 scripts/verify-release.py dist --version 1.1.0 --expect-render-deck --expected-go-version go1.27.4 --govulncheck "$(command -v govulncheck)"
+python3 scripts/verify-release.py dist --version 1.1.0 --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$(command -v govulncheck)"
 ```
 
 The verifier requires the approved version on every archive and checks the
@@ -67,7 +67,7 @@ envelope. The preflight workflow serves a Git archive of the candidate on
 loopback, installs via a disposable tap, and runs `brew test`. It uses
 `1.1.0` as the staged formula's version. The staged and public checks
 require the embedded compiler to match Homebrew's installed Go and require
-a stable version at or above Go 1.27.4. Release archives and public Go
+a stable version at or above Go 1.27.5. Release archives and public Go
 module installs still use the exact release compiler. The production
 formula uses the GitHub tarball and version for the approved tag.
 

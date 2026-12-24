@@ -145,7 +145,7 @@ updates the visible count and handles zero matches.
 The `browser` job in the test workflow runs an offline Chromium regression on
 pushes to main, tag pushes, pull requests and manual dispatch. The required `quality-gate` depends on it.
 The job uses Node 24.22.3, the Playwright version pinned in
-[CI](../.github/workflows/test.yml) to install Chromium, and the Go 1.26.11
+[CI](../.github/workflows/test.yml) to install Chromium, and the Go 1.26.12
 minimum toolchain. It adds one Ubuntu runner and downloads Chromium plus its
 system libraries; the exact duration depends on GitHub-hosted runner cache and
 package download time.
