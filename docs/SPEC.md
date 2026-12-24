@@ -152,6 +152,11 @@ Requires ADR-0010, ADR-0003.
 
 ## Parser
 
+Match npm manifest and lockfile keys exactly after decoding JSON escapes.
+Ignore differently capitalized fields, including in workspace manifests.
+For example, `Dependencies` cannot add to or clear `dependencies`, and
+`Version` cannot supply a lockfile pin.
+
 Reads the root `package.json` and, when available, the adjacent root `package-lock.json`. Rejects manifest files larger than 4 MiB. Reads at most 64 MiB of lockfile data. Ordinary Scan, Check, and MCP ignore `workspaces` and nested manifests. The parser emits directs from `dependencies`, `devDependencies`, `optionalDependencies`, in Tag order and sorted by name within each Tag. Skips `peerDependencies` and `bundledDependencies`. Duplicate name: first Tag in order `dependencies`, `devDependencies`, `optionalDependencies`. Supports npm package-lock formats 1, 2, and 3; other formats and lockfile errors leave `resolved_version` empty and do not prevent parsing the manifest. Only exact root entries for manifest dependencies can populate `resolved_version`; nested/transitive entries never add Cards or set a direct version. `version` is always the declared string. See [ADR-0027](adr/0027-direct-lockfile-version-enrichment.md).
 
 Requires ADR-0002, ADR-0011.

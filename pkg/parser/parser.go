@@ -2,6 +2,7 @@
 package parser
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,26 +10,45 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/pragatikumari0927/depdeck/internal/jsonfields"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
 
 type manifest struct {
-	Dependencies         map[string]string `json:"dependencies"`
-	DevDependencies      map[string]string `json:"devDependencies"`
-	OptionalDependencies map[string]string `json:"optionalDependencies"`
+	Dependencies         map[string]string
+	DevDependencies      map[string]string
+	OptionalDependencies map[string]string
+}
+
+// Struct tags alone allow case variants to add or erase whole dependency groups.
+func (m *manifest) fields() map[string]any {
+	return map[string]any{
+		"dependencies":         &m.Dependencies,
+		"devDependencies":      &m.DevDependencies,
+		"optionalDependencies": &m.OptionalDependencies,
+	}
+}
+
+func (m *manifest) UnmarshalJSON(raw []byte) error {
+	return jsonfields.Object(bytes.NewReader(raw), m.fields())
 }
 
 const maxManifestSize = 4 << 20
 const maxPackageLockSize = 64 << 20
 
-type packageLockHeader struct {
-	LockfileVersion int             `json:"lockfileVersion"`
-	Packages        json.RawMessage `json:"packages"`
-	Dependencies    json.RawMessage `json:"dependencies"`
+type packageLockEntry struct {
+	Version string
 }
 
-type packageLockEntry struct {
-	Version string `json:"version"`
+func (entry *packageLockEntry) UnmarshalJSON(raw []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	if version, ok := fields["version"]; ok {
+		return json.Unmarshal(version, &entry.Version)
+	}
+	return nil
 }
 
 // ParseFile reads a manifest file and returns direct dependencies in stable order.
@@ -134,31 +154,32 @@ func lockVersions(f *os.File, deps []types.Dependency) map[string]string {
 	if err != nil || len(raw) > maxPackageLockSize {
 		return versions
 	}
-	var header packageLockHeader
-	if err := json.Unmarshal(raw, &header); err != nil {
+	var format int
+	var legacy, packages json.RawMessage
+	if err := jsonfields.Object(bytes.NewReader(raw), map[string]any{
+		"lockfileVersion": &format,
+		"dependencies":    &legacy,
+		"packages":        &packages,
+	}); err != nil {
 		return versions
 	}
-	switch header.LockfileVersion {
+	var table json.RawMessage
+	var prefix string
+	switch format {
 	case 1:
-		var entries map[string]packageLockEntry
-		if len(header.Dependencies) == 0 || json.Unmarshal(header.Dependencies, &entries) != nil {
-			return versions
-		}
-		for _, dep := range deps {
-			if entry, ok := entries[dep.Name]; ok && entry.Version != "" {
-				versions[dep.Name] = entry.Version
-			}
-		}
+		table = legacy
 	case 2, 3:
-		var entries map[string]packageLockEntry
-		if len(header.Packages) == 0 || json.Unmarshal(header.Packages, &entries) != nil {
-			return versions
-		}
-		for _, dep := range deps {
-			key := "node_modules/" + dep.Name
-			if entry, ok := entries[key]; ok && entry.Version != "" {
-				versions[dep.Name] = entry.Version
-			}
+		table, prefix = packages, "node_modules/"
+	default:
+		return versions
+	}
+	var entries map[string]packageLockEntry
+	if json.Unmarshal(table, &entries) != nil {
+		return versions
+	}
+	for _, dep := range deps {
+		if entry := entries[prefix+dep.Name]; entry.Version != "" {
+			versions[dep.Name] = entry.Version
 		}
 	}
 	return versions

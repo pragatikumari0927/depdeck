@@ -525,6 +525,10 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 			_, _ = fmt.Fprint(w, packument("fresh", "MIT", time.Now()))
 		case "/downloads/fresh":
 			_, _ = fmt.Fprint(w, `{"downloads":10000}`)
+		case "/unlicensed":
+			_, _ = fmt.Fprint(w, `{"name":"unlicensed","versions":{"1.0.0":{}}}`)
+		case "/downloads/unlicensed":
+			_, _ = fmt.Fprint(w, `{"downloads":0}`)
 		case "/missing-downloads", "/failed-downloads", "/future-publish":
 			name := strings.TrimPrefix(r.URL.Path, "/")
 			published := time.Date(2099, time.March, 13, 0, 0, 0, 0, time.UTC)
@@ -605,6 +609,18 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 	})
 
 	ctx, session := connectMCP(t, command)
+	t.Run("exact_keys_preserve_check_verdict", func(t *testing.T) {
+		path := manifest(t, "exact keys", `{"dependencies":{"unlicensed":"1.0.0"},"Dependencies":null}`)
+		data := callData(ctx, t, session, "check_deck", map[string]any{"path": path})
+		check := decodeData[types.CheckData](t, data, "check_deck", "dev")
+		if check.Pass || len(check.Flagged) != 1 || check.Flagged[0].Name != "unlicensed" || len(check.Dependencies) != 1 {
+			t.Errorf("expected one missing-license flag: %s", data)
+		}
+		raw, _ := cliResult(t, command, 1, "check", "--json", path)
+		if cli := decodeData[types.CheckData](t, []byte(raw), "check", "dev"); !reflect.DeepEqual(cli, check) {
+			t.Errorf("different CLI and MCP Checks: %s / %s", raw, data)
+		}
+	})
 	// Only the stable fallback has the expected license, date and known zero size.
 	for _, tc := range []struct{ name, manifestJSON string }{
 		{"oversized_latest_falls_back_to_valid_release", `{"dependencies":{"boundary":"*"}}`},
