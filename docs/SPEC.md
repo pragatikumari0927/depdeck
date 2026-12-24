@@ -425,6 +425,8 @@ Require one complete npm metadata JSON document with a versions object. Discard 
 
 Stream successful npm metadata JSON and retain only the fields used for version selection, license, last_publish, and unpacked size. Bound the bytes read from a metadata response to 128 MiB and the retained metadata document to 32 MiB. Bound downloads response bodies to 256 KiB. Classify non-200 responses by status without reading their bodies. A 304 refreshes a valid stale metadata entry. Reject cross-origin and scheme-changing redirects, and allow at most ten same-origin redirects.
 
+Match npm metadata, downloads, and GitHub response keys exactly, as the parser does for manifest and lockfile keys. Ignore differently capitalized keys, so a field such as `License`, `Downloads`, or `Stargazers_Count` does not supply a value (`1787d60`).
+
 Requires ADR-0017, ADR-0004.
 
 ## GitHub enrichment

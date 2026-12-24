@@ -87,7 +87,7 @@ A verified count of zero earns a Common seal. The Rarity Atlas counts the full D
 
 ### Find a Card offline
 
-**Find by name** is available in Decks generated from this branch. Published
+**Find by name** is available in Decks generated from a source build of `main`. Published
 v1.1.0 lacks this feature. Type part of the name shown on a Card and
 choose a group such as **Development**. For renamed Cargo crates, you can
 search by the alias or the original crate name.
@@ -122,7 +122,7 @@ This ranking cannot tell you the installed or bundled size of your app.
 
 ## Read a Rust package offline
 
-With a build from this branch, run these commands in the folder containing
+With a source build of `main`, run these commands in the folder containing
 `Cargo.toml`. The published v1.1.0 binary does not include Cargo support.
 
 ```sh
