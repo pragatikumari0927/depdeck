@@ -26,12 +26,12 @@ jobs:
         run: python3 -m unittest scripts.test_verify_release -v
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Scan with the release compiler
         shell: bash
         run: |
           set -euo pipefail
-          test "$(go env GOVERSION)" = 'go1.27.4'
+          test "$(go env GOVERSION)" = 'go1.27.5'
           go mod download
           GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           GOPROXY=off "$RUNNER_TEMP/govulncheck" -show version ./...
@@ -45,14 +45,14 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" goreleaser
           "$RUNNER_TEMP/goreleaser" check
           GOPROXY=off "$RUNNER_TEMP/goreleaser" release --snapshot --skip=publish
-          python3 scripts/verify-release.py dist --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version go1.27.4 --govulncheck "$RUNNER_TEMP/govulncheck"
+          python3 scripts/verify-release.py dist --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$RUNNER_TEMP/govulncheck"
       - name: Verify isolated Go install
         shell: bash
         run: |
           set -euo pipefail
           install_dir="$(mktemp -d "$RUNNER_TEMP/go-install.XXXXXX")"
           GOBIN="$install_dir" GOPROXY=off go install ./cmd/depdeck
-          python3 scripts/verify-release.py --binary "$install_dir/depdeck" --version dev --expect-render-deck --expected-go-version go1.27.4
+          python3 scripts/verify-release.py --binary "$install_dir/depdeck" --version dev --expect-render-deck --expected-go-version go1.27.5
 
   homebrew:
     runs-on: macos-latest
@@ -95,4 +95,4 @@ jobs:
           export PATH="$go_bin:$PATH"
           export GOTOOLCHAIN=local
           brew_go="$("$go_bin/go" env GOVERSION)"
-          python3 scripts/verify-release.py --binary "$binary" --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.4
+          python3 scripts/verify-release.py --binary "$binary" --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.5

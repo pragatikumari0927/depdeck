@@ -17,9 +17,13 @@ go test -race ./...
 Run the race check where the Go toolchain and compiler support it. Record any platform limit. Run the repository lint and security checks described in [DEVELOPMENT.md](DEVELOPMENT.md) and [SECURITY.md](SECURITY.md).
 
 The [CI workflow](../.github/workflows/test.yml) tests the minimum and stable Go
-versions on Linux, Windows, and macOS. The Linux jobs run race tests and the
+versions on Linux and Windows, and stable Go on macOS. The minimum comes from
+the `go.mod` `go` line. macOS runs one Go version to put fewer jobs in the
+scarce hosted macOS arm64 queue. The Linux jobs run race tests and the
 stable Linux job records statement coverage. The security job runs the Node
-tests, Go lint, vulnerability scanning, and secret scanning.
+tests, Go lint, vulnerability scanning, and secret scanning. Vulnerability
+scanning runs govulncheck three times: on stable Go, on the `go.mod` minimum,
+and on the release compiler pinned in `release-preflight.yml`.
 The `quality-gate` job depends on the complete test matrix, browser job, and
 security job. It runs even when a dependency fails or is skipped, and succeeds
 only when all three job results are `success`.

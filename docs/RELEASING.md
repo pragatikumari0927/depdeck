@@ -23,7 +23,7 @@ for shipped versions and [the roadmap](PHASES.md) for changes on `main`.
 
 ```sh
 export GOTOOLCHAIN=local
-test "$(go env GOVERSION)" = 'go1.27.4'
+test "$(go env GOVERSION)" = 'go1.27.5'
 go mod download
 GOPROXY=off govulncheck -show version ./...
 goreleaser check
