@@ -64,6 +64,11 @@ this change.
 [GitHub enrichment](SPEC.md#github-enrichment) adds public repository stars
 to opted-in Scans and MCP list, lookup and render calls.
 
+The [Workspace Deck](SPEC.md#workspace-deck) adds opt-in npm workspace
+traversal to CLI Scan with `depdeck scan --workspaces`
+([#130](https://github.com/pragatikumari0927/depdeck/pull/130)). Check, MCP
+and ordinary Scan still read one npm project at a time.
+
 ## Deferred ideas
 
 These ideas have no assigned release version.
@@ -71,7 +76,7 @@ These ideas have no assigned release version.
 - AI-generated Flavor. `rule` and `none` are supported. The `ai` flag still
   returns an error.
 - Individual Card PNG export.
-- Additional ecosystems, Yarn and pnpm lockfile support,
+- Ecosystems beyond npm and Cargo, Yarn and pnpm lockfile support,
   `depdeck battle` for Deck comparison, and graph analysis.
 
 ## Contributing
