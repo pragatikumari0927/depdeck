@@ -48,8 +48,32 @@ def check_go_metadata(metadata, expected_go_version, expected_module_path=None,
     return actual
 
 
+def check_candidate(metadata, version, commit):
+    require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected the full candidate commit SHA")
+    require(metadata.get("project_name") == "depdeck" and metadata.get("version") == version
+            and metadata.get("commit") == commit, "Snapshot project, version or commit mismatch")
+
+
+def check_dependencies(metadata, notices, target=None):
+    require(metadata.get("Path") == DEPDECK_MODULE_PATH + "/cmd/depdeck"
+            and metadata.get("Main", {}).get("Path") == DEPDECK_MODULE_PATH,
+            "Unexpected Depdeck executable identity")
+    if target:
+        settings = {item["Key"]: item["Value"] for item in metadata.get("Settings", [])}
+        require((settings.get("GOOS"), settings.get("GOARCH")) == target,
+                f"Embedded Go target does not match {target}")
+    deps = metadata.get("Deps")
+    require(isinstance(deps, list) and deps, "Missing embedded dependencies")
+    lines = set(notices.splitlines())
+    for dep in deps:
+        require(dep.get("Path") and dep.get("Version") and not dep.get("Replace"),
+                f"Unversioned or replaced dependency: {dep.get('Path')}")
+        header = f"{dep['Path']} {dep['Version']}"
+        require(header in lines, f"Missing dependency notice: {header}")
+
+
 def verify_go_metadata(binary, expected_go_version, expected_module_path=None,
-                       expected_module_version=None, *, minimum_go_version=None):
+                       expected_module_version=None, *, minimum_go_version=None, notices=None, target=None):
     result = subprocess.run(["go", "version", "-m", "-json", str(binary)],
                             capture_output=True, text=True, timeout=30)
     require(result.returncode == 0, f"Could not inspect Go build metadata for {binary}: {result.stderr}")
@@ -59,6 +83,8 @@ def verify_go_metadata(binary, expected_go_version, expected_module_path=None,
         raise SystemExit(f"Invalid Go build metadata for {binary}: {error}") from error
     version = check_go_metadata(metadata, expected_go_version, expected_module_path, expected_module_version,
                                 minimum_go_version=minimum_go_version)
+    if notices is not None:
+        check_dependencies(metadata, notices, target)
     if expected_module_path is not None:
         main = metadata.get("Main")
         observed_path = main.get("Path") if isinstance(main, dict) else None
@@ -158,10 +184,10 @@ def check_render_result(envelope, identity, output, actual_bytes, html):
 
 def smoke(binary, version, expect_render_deck=False, expected_go_version=None,
           govulncheck=None, binary_checks_done=False, expected_module_path=None,
-          expected_module_version=None, *, minimum_go_version=None):
+          expected_module_version=None, *, minimum_go_version=None, notices=None):
     if not binary_checks_done:
         verify_go_metadata(binary, expected_go_version, expected_module_path, expected_module_version,
-                           minimum_go_version=minimum_go_version)
+                           minimum_go_version=minimum_go_version, notices=notices)
         if govulncheck:
             scan_binary(govulncheck, binary)
     with tempfile.TemporaryDirectory(prefix="depdeck-smoke-") as directory:
@@ -235,7 +261,11 @@ def smoke(binary, version, expect_render_deck=False, expected_go_version=None,
     print(f"CLI and MCP smoke passed for {identity}")
 
 
-def verify(dist, expected_version, expect_render_deck=False, expected_go_version=None, govulncheck=None):
+def verify(dist, expected_version, expect_render_deck=False, expected_go_version=None, govulncheck=None,
+           *, expected_commit=None):
+    if expected_commit:
+        check_candidate(json.loads((dist / "metadata.json").read_text(encoding="utf-8")),
+                        expected_version, expected_commit)
     expected = {(os_name, arch) for os_name in ("windows", "linux", "darwin")
                 for arch in ("amd64", "arm64")}
     seen = set()
@@ -272,7 +302,8 @@ def verify(dist, expected_version, expect_render_deck=False, expected_go_version
                     with package.extractfile(executable) as stream:
                         binary.write_bytes(stream.read())
                 binary.chmod(0o755)
-                verify_go_metadata(binary, expected_go_version)
+                verify_go_metadata(binary, expected_go_version, target=target,
+                                   notices=notice_bytes.decode("utf-8") if expected_commit else None)
                 if govulncheck:
                     scan_binary(govulncheck, binary)
                 if target == native:
@@ -299,7 +330,13 @@ if __name__ == "__main__":
     parser.add_argument("--module-version", help="require this embedded Go module version")
     parser.add_argument("--govulncheck", type=Path,
                         help="run govulncheck binary mode on every inspected executable")
+    parser.add_argument("--expected-commit", help="verify snapshot identity, targets and dependency notices")
+    parser.add_argument("--notices", type=Path, help="verify installed dependency notices in binary mode")
     args = parser.parse_args()
+    if args.expected_commit is not None and (not args.dist or not args.expected_commit):
+        parser.error("--expected-commit requires a snapshot directory and a commit SHA")
+    if args.notices and not args.binary:
+        parser.error("--notices requires --binary")
     if (args.module_path is None) != (args.module_version is None):
         parser.error("--module-path and --module-version must be provided together")
     if args.minimum_go_version is not None and (not args.binary or not args.expected_go_version):
@@ -307,9 +344,10 @@ if __name__ == "__main__":
     if args.binary and args.version and not args.dist:
         smoke(args.binary.resolve(), args.version, args.expect_render_deck,
               args.expected_go_version, args.govulncheck, expected_module_path=args.module_path,
-              expected_module_version=args.module_version, minimum_go_version=args.minimum_go_version)
+              expected_module_version=args.module_version, minimum_go_version=args.minimum_go_version,
+              notices=args.notices.read_text(encoding="utf-8") if args.notices else None)
     elif args.dist and args.version and not args.binary:
         verify(args.dist, args.version, args.expect_render_deck,
-               args.expected_go_version, args.govulncheck)
+               args.expected_go_version, args.govulncheck, expected_commit=args.expected_commit)
     else:
         parser.error("provide a snapshot directory and --version, or --binary and --version")

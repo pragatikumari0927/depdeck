@@ -33,8 +33,15 @@ go mod download
 GOPROXY=off govulncheck -show version ./...
 goreleaser check
 GOPROXY=off goreleaser release --snapshot --skip=publish
-python3 scripts/verify-release.py dist --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$(command -v govulncheck)"
+python3 scripts/verify-release.py dist --version "$RELEASE_VERSION" --expected-commit "$(git rev-parse HEAD)" --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$(command -v govulncheck)"
 ```
+
+For candidate snapshots, `--expected-commit` checks GoReleaser metadata
+against the checkout, checks each binary’s module and OS/architecture, and
+matches its embedded dependency versions to the notice headers in that archive.
+For an installed binary, pass `--notices` with its installed notices file.
+Omit the snapshot commit check for historical downloads without metadata.
+Review the archive checksums and staged install evidence in the workflow summary.
 
 The verifier requires the approved version on every archive and checks the
 expected OS and architecture combinations, archive members and SHA-256, then
