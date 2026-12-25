@@ -83,7 +83,9 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" goreleaser
           "$RUNNER_TEMP/goreleaser" check
           GOPROXY=off "$RUNNER_TEMP/goreleaser" release --snapshot --skip=publish
-          python3 scripts/verify-release.py dist --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$RUNNER_TEMP/govulncheck"
+          python3 scripts/verify-release.py dist --version "$RELEASE_VERSION" --expected-commit "$GITHUB_SHA" --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$RUNNER_TEMP/govulncheck"
+          echo "Verified six archives for v$RELEASE_VERSION at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' dist/checksums.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Verify isolated Go install
         shell: bash
         run: |
@@ -130,9 +132,13 @@ jobs:
           node scripts/release-formula.mjs "v$RELEASE_VERSION" "$source_dir/depdeck-$RELEASE_VERSION.tar.gz" "$tap/Formula/depdeck.rb" "http://127.0.0.1:$port/depdeck-$RELEASE_VERSION.tar.gz"
           brew install --build-from-source depdeck/preflight/depdeck
           brew test depdeck/preflight/depdeck
-          binary="$(brew --prefix depdeck/preflight/depdeck)/bin/depdeck"
+          prefix="$(brew --prefix depdeck/preflight/depdeck)"
+          binary="$prefix/bin/depdeck"
+          notices="$prefix/share/depdeck/THIRD_PARTY_NOTICES.txt"
+          cmp THIRD_PARTY_NOTICES.txt "$notices"
           go_bin="$(brew --prefix go)/bin"
           export PATH="$go_bin:$PATH"
           export GOTOOLCHAIN=local
           brew_go="$("$go_bin/go" env GOVERSION)"
-          python3 scripts/verify-release.py --binary "$binary" --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.5
+          python3 scripts/verify-release.py --binary "$binary" --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.5 --notices "$notices"
+          echo "Staged Homebrew install and brew test passed for v$RELEASE_VERSION at $GITHUB_SHA ($brew_go)" >> "$GITHUB_STEP_SUMMARY"
