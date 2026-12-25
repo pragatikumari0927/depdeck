@@ -5,9 +5,41 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Scan declared npm workspaces with `depdeck scan --workspaces` (#130).
+- See unpacked bytes for the assessed npm version and rank the largest known
+  direct packages in the offline Deck (#142, #143).
+- Request public GitHub star counts with `--github` or the MCP equivalent (#144).
+- Scan Cargo manifests offline, search Cards, label a Deck and optionally
+  measure verified local crate archives (#145).
+- Optionally show root peer and bundled declarations
+  without adding Cards or changing Check results (#147).
+
+### Changed
+
+- Reduce allocations when reading large npm lockfiles by retaining only
+  direct pins while still checking the entire table for duplicates (#160).
+- Require Go 1.26.12 or newer for source builds (#157). Update the MCP Go
+  SDK to v1.9.1 (#131).
+
+### Fixed
+
+- Check optional lockfiles before opening them (#116). Protect manifests,
+  lockfiles and replacement files when writing or cancelling Deck output
+  (#140, #141).
+- Validate npm ranges and associate metadata with the eligible version.
+  Match npm manifest, lockfile, registry and GitHub JSON keys exactly
+  (#140, #144, #146).
+- Reject duplicate npm dependency groups and ambiguous entries within a
+  group. Omit unreliable lockfile pins, including whitespace-only versions
+  (#159).
+- Count measured Cargo Cards correctly when several roles reference the
+  same crate version (#145).
+
 ## [1.1.0] - 2026-12-04
 
-See the [v1.1.0 release notes](RELEASE_NOTES.md).
+See the [v1.1.0 release notes](https://github.com/pragatikumari0927/depdeck/blob/v1.1.0/RELEASE_NOTES.md).
 
 ### Added
 
