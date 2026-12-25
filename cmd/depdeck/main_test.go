@@ -741,6 +741,28 @@ func TestFixtureHTTPProcesses(t *testing.T) {
 	})
 
 	ctx, session := connectMCP(t, command)
+	t.Run("duplicate_group_is_an_input_error", func(t *testing.T) {
+		path := manifest(t, "ambiguous", `{"dependencies":{"unlicensed":"1.0.0"},"dependencie\u0073":null}`)
+		before := requests.Load()
+		for _, op := range []string{"scan", "check"} {
+			stdout, _ := cliResult(t, command, 2, op, "--json", path)
+			if stdout != "" {
+				t.Fatal("unexpected stdout", stdout)
+			}
+		}
+		for _, tool := range []string{"list_deck", "check_deck", "render_deck"} {
+			r, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"path": path}})
+			if err != nil || !r.IsError {
+				t.Fatalf("%s: %+v %v", tool, r, err)
+			}
+		}
+		if requests.Load() != before {
+			t.Fatal("fetched before rejecting ambiguous input")
+		}
+		if _, err := os.Stat(filepath.Join(path, "deck.html")); !os.IsNotExist(err) {
+			t.Fatal("unexpected Deck")
+		}
+	})
 	t.Run("exact_keys_preserve_check_verdict", func(t *testing.T) {
 		path := manifest(t, "exact keys", `{"dependencies":{"unlicensed":"1.0.0"},"Dependencies":null}`)
 		data := callData(ctx, t, session, "check_deck", map[string]any{"path": path})

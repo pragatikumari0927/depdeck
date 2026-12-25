@@ -158,6 +158,19 @@ Ignore differently capitalized fields, including in workspace manifests.
 For example, `Dependencies` cannot add to or clear `dependencies`, and
 `Version` cannot supply a lockfile pin.
 
+Reject duplicate direct dependency groups or duplicate package names within a
+group after decoding JSON escapes. Workspace scans also reject repeated
+`name` or `workspaces` keys. Names shared across groups keep the existing
+Tag priority. These errors stop assessment before any registry requests.
+
+A duplicate recognized lockfile header field or malformed JSON invalidates
+all pins. For a well-formed table, omit just the affected pin for repeated
+direct entries, duplicate or non-string versions, or whitespace-only versions.
+Preserve nonblank strings exactly. For v2/v3 a present `link` must occur once
+and be the literal `false` to allow a pin. Ignore `link` in v1. These rules
+never change the declared version or remove a Card. See
+[ADR-0039](adr/0039-unambiguous-npm-inputs.md).
+
 Reads the root `package.json` and, when available, the adjacent root `package-lock.json`. Rejects manifest files larger than 4 MiB. Reads at most 64 MiB of lockfile data. Ordinary Scan, Check, and MCP ignore `workspaces` and nested manifests. The parser emits directs from `dependencies`, `devDependencies`, `optionalDependencies`, in Tag order and sorted by name within each Tag. Peer and bundled declarations stay outside the direct Roster. Duplicate name: first Tag in order `dependencies`, `devDependencies`, `optionalDependencies`. Supports npm package-lock formats 1, 2, and 3; other formats and lockfile errors leave `resolved_version` empty and do not prevent parsing the manifest. Only exact root entries for manifest dependencies can populate `resolved_version`; nested/transitive entries never add Cards or set a direct version. `version` is always the declared string. See [ADR-0027](adr/0027-direct-lockfile-version-enrichment.md).
 
 Requires ADR-0002, ADR-0011.

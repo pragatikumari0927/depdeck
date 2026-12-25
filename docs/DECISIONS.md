@@ -36,6 +36,7 @@ Index only. Reasoning lives in `docs/adr/`.
 | D-032 | Opt-in GitHub repository facts | [0032](adr/0032-opt-in-github-enrichment.md) |
 | D-034 | Opt-in root peer and bundled appendix only | [0034](adr/0034-opt-in-dependency-appendix.md) |
 | D-038 | Offline Cargo declarations on both faces | [0038](adr/0038-offline-cargo-inventory.md) |
+| D-039 | Reject ambiguous npm declarations and omit unreliable pins | [0039](adr/0039-unambiguous-npm-inputs.md) |
 
 ## Standing conventions
 
