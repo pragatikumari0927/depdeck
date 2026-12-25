@@ -116,7 +116,7 @@ Requires ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0019, ADR-0021.
 
 ## MCP surface
 
-Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK pinned in [go.mod](../go.mod) and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.11` per ADR-0023.
+Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK pinned in [go.mod](../go.mod) and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.12` per ADR-0023.
 
 - `list_deck`: `{ path, tag?, flavor?, ecosystem?, cargo_weights?, github?, include? }`
 - `get_card`: `{ name, flavor?, github? }` — public npm lookup with no Roster path

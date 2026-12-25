@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Install the tagged module through the public Go proxy
         shell: bash
@@ -70,9 +70,9 @@ jobs:
           # accepts the leading "v" in application output only for the
           # published v1.0.0 Go install.
           if [[ "$RELEASE_TAG" == "v1.0.0" ]]; then
-            python3 "$GITHUB_WORKSPACE/scripts/verify-release.py" --binary "$install_dir/bin/depdeck" --version "${RELEASE_TAG#v}" --expected-go-version go1.27.4 --module-path github.com/pragatikumari0927/depdeck --module-version "$RELEASE_TAG"
+            python3 "$GITHUB_WORKSPACE/scripts/verify-release.py" --binary "$install_dir/bin/depdeck" --version "${RELEASE_TAG#v}" --expected-go-version go1.27.5 --module-path github.com/pragatikumari0927/depdeck --module-version "$RELEASE_TAG"
           else
-            python3 "$GITHUB_WORKSPACE/scripts/verify-release.py" --binary "$install_dir/bin/depdeck" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version go1.27.4 --module-path github.com/pragatikumari0927/depdeck --module-version "$RELEASE_TAG"
+            python3 "$GITHUB_WORKSPACE/scripts/verify-release.py" --binary "$install_dir/bin/depdeck" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version go1.27.5 --module-path github.com/pragatikumari0927/depdeck --module-version "$RELEASE_TAG"
           fi
 
   public-homebrew:
@@ -100,9 +100,9 @@ jobs:
           export GOTOOLCHAIN=local
           brew_go="$("$go_bin/go" env GOVERSION)"
           if [[ "$RELEASE_TAG" == "v1.0.0" ]]; then
-            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expected-go-version "$brew_go" --minimum-go-version go1.27.4
+            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expected-go-version "$brew_go" --minimum-go-version go1.27.5
           else
-            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.4
+            python3 scripts/verify-release.py --binary "$binary" --version "${RELEASE_TAG#v}" --expect-render-deck --expected-go-version "$brew_go" --minimum-go-version go1.27.5
           fi
 
   public-install-gate:

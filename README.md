@@ -61,7 +61,7 @@ Open `deck.html` beside the manifest. A scan can contact public npm. You can ope
 
 ### Try the Pixel Archive from main
 
-Pixel Archive ships in v1.1.0. To try the latest changes on `main`, build from source with a patched Go toolchain. The minimum is Go 1.26.11.
+Pixel Archive ships in v1.1.0. To try the latest changes on `main`, build from source with a patched Go toolchain. The minimum is Go 1.26.12.
 
 ```sh
 git clone https://github.com/pragatikumari0927/depdeck.git
