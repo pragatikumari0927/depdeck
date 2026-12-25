@@ -9,15 +9,40 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/pragatikumari0927/depdeck/internal/jsonfields"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
 )
 
+// A package may occur in multiple groups, but never twice in one group.
+type dependencyGroup map[string]string
+
+func (g *dependencyGroup) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		*g = nil
+		return nil
+	}
+	group := make(dependencyGroup)
+	err := jsonfields.Visit(bytes.NewReader(raw), func(name string, dec *json.Decoder) error {
+		if _, ok := group[name]; ok {
+			return jsonfields.ErrDuplicate
+		}
+		var v string
+		if err := dec.Decode(&v); err != nil {
+			return err
+		}
+		group[name] = v
+		return nil
+	})
+	*g = group
+	return err
+}
+
 type manifest struct {
-	Dependencies         map[string]string
-	DevDependencies      map[string]string
-	OptionalDependencies map[string]string
+	Dependencies         dependencyGroup
+	DevDependencies      dependencyGroup
+	OptionalDependencies dependencyGroup
 }
 
 // Struct tags alone allow case variants to add or erase whole dependency groups.
@@ -30,25 +55,27 @@ func (m *manifest) fields() map[string]any {
 }
 
 func (m *manifest) UnmarshalJSON(raw []byte) error {
-	return jsonfields.Object(bytes.NewReader(raw), m.fields())
+	return jsonfields.Unique(bytes.NewReader(raw), m.fields())
 }
 
 const maxManifestSize = 4 << 20
 const maxPackageLockSize = 64 << 20
 
-type packageLockEntry struct {
-	Version string
-}
-
-func (entry *packageLockEntry) UnmarshalJSON(raw []byte) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return err
+// Only a non-linked, unambiguous entry can supply a direct pin.
+func lockPin(raw json.RawMessage, format int) string {
+	var version string
+	fields := map[string]any{"version": &version}
+	var link json.RawMessage
+	if format != 1 {
+		fields["link"] = &link
 	}
-	if version, ok := fields["version"]; ok {
-		return json.Unmarshal(version, &entry.Version)
+	if jsonfields.Unique(bytes.NewReader(raw), fields) != nil || strings.TrimSpace(version) == "" {
+		return ""
 	}
-	return nil
+	if link != nil && string(link) != "false" {
+		return ""
+	}
+	return version
 }
 
 // ParseFile reads a manifest file and returns direct dependencies in stable order.
@@ -170,7 +197,7 @@ func lockVersions(f *os.File, deps []types.Dependency) map[string]string {
 	}
 	var format int
 	var legacy, packages json.RawMessage
-	if err := jsonfields.Object(bytes.NewReader(raw), map[string]any{
+	if err := jsonfields.Unique(bytes.NewReader(raw), map[string]any{
 		"lockfileVersion": &format,
 		"dependencies":    &legacy,
 		"packages":        &packages,
@@ -187,13 +214,25 @@ func lockVersions(f *os.File, deps []types.Dependency) map[string]string {
 	default:
 		return versions
 	}
-	var entries map[string]packageLockEntry
-	if json.Unmarshal(table, &entries) != nil {
+	entries := make(map[string]json.RawMessage)
+	err = jsonfields.Visit(bytes.NewReader(table), func(key string, dec *json.Decoder) error {
+		if _, seen := entries[key]; seen {
+			entries[key] = nil
+			return jsonfields.Skip(dec)
+		}
+		var rawEntry json.RawMessage
+		if err := dec.Decode(&rawEntry); err != nil {
+			return err
+		}
+		entries[key] = rawEntry
+		return nil
+	})
+	if err != nil {
 		return versions
 	}
 	for _, dep := range deps {
-		if entry := entries[prefix+dep.Name]; entry.Version != "" {
-			versions[dep.Name] = entry.Version
+		if pin := lockPin(entries[prefix+dep.Name], format); pin != "" {
+			versions[dep.Name] = pin
 		}
 	}
 	return versions
