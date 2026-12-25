@@ -191,17 +191,15 @@ func lockVersions(f *os.File, deps []types.Dependency) map[string]string {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPackageLockSize {
 		return versions
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxPackageLockSize+1))
-	if err != nil || len(raw) > maxPackageLockSize {
-		return versions
-	}
+	// Bound the decoder even when the file grows after Stat.
+	input := &io.LimitedReader{R: f, N: maxPackageLockSize + 1}
 	var format int
 	var legacy, packages json.RawMessage
-	if err := jsonfields.Unique(bytes.NewReader(raw), map[string]any{
+	if err := jsonfields.Unique(input, map[string]any{
 		"lockfileVersion": &format,
 		"dependencies":    &legacy,
 		"packages":        &packages,
-	}); err != nil {
+	}); err != nil || input.N == 0 {
 		return versions
 	}
 	var table json.RawMessage
@@ -214,26 +212,29 @@ func lockVersions(f *os.File, deps []types.Dependency) map[string]string {
 	default:
 		return versions
 	}
-	entries := make(map[string]json.RawMessage)
+	// Keep state only for direct entries. Scan to the end to catch duplicates.
+	wanted := make(map[string]string, len(deps))
+	for _, dep := range deps {
+		wanted[prefix+dep.Name] = dep.Name
+	}
+	var entry json.RawMessage
 	err = jsonfields.Visit(bytes.NewReader(table), func(key string, dec *json.Decoder) error {
-		if _, seen := entries[key]; seen {
-			entries[key] = nil
+		name, ok := wanted[key]
+		if !ok {
 			return jsonfields.Skip(dec)
 		}
-		var rawEntry json.RawMessage
-		if err := dec.Decode(&rawEntry); err != nil {
+		if _, seen := versions[name]; seen {
+			versions[name] = ""
+			return jsonfields.Skip(dec)
+		}
+		if err := dec.Decode(&entry); err != nil {
 			return err
 		}
-		entries[key] = rawEntry
+		versions[name] = lockPin(entry, format)
 		return nil
 	})
 	if err != nil {
-		return versions
-	}
-	for _, dep := range deps {
-		if pin := lockPin(entries[prefix+dep.Name], format); pin != "" {
-			versions[dep.Name] = pin
-		}
+		return nil
 	}
 	return versions
 }
