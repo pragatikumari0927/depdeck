@@ -10,9 +10,9 @@ for shipped versions and [the roadmap](PHASES.md) for changes on `main`.
 1. Review the candidate commit and the [v1 acceptance and security evidence](https://github.com/pragatikumari0927/depdeck/blob/510113e561b931b1d888b247026322b082d8c30d/.scratch/depdeck-v1/issues/15-security-and-acceptance.md).
 2. Run the [test workflow](../.github/workflows/test.yml) on the candidate.
    Manually dispatch [release preflight](../.github/workflows/release-preflight.yml)
-   on the candidate ref. Record the run and the tested commit for the six
+   on the candidate ref with the intended stable version (X.Y.Z or vX.Y.Z). Record the run and the tested commit for the six
    archives and the staged macOS Homebrew install.
-3. Use Go 1.27.5 to verify the v1.1.0 build. Install the official prebuilt GoReleaser
+3. Use Go 1.27.5 to verify the candidate build. Install the official prebuilt GoReleaser
    OSS 2.20.3 and git-cliff 2.14.2 binaries. Verify their SHA-256 digests
    against the upstream release metadata. Install govulncheck 1.10.0.
 4. In a fresh checkout of the exact candidate, confirm `dist/` is absent,
@@ -22,13 +22,18 @@ for shipped versions and [the roadmap](PHASES.md) for changes on `main`.
    working tree is clean and verify the expected tag and tap access.
 
 ```sh
+set -euo pipefail
+git fetch origin --tags
+# Default to release/VERSION. To override, pass the workflow input as an argument.
+RELEASE_VERSION="$(python3 scripts/release_version.py)"
+export RELEASE_VERSION
 export GOTOOLCHAIN=local
 test "$(go env GOVERSION)" = 'go1.27.5'
 go mod download
 GOPROXY=off govulncheck -show version ./...
 goreleaser check
 GOPROXY=off goreleaser release --snapshot --skip=publish
-python3 scripts/verify-release.py dist --version 1.1.0 --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$(command -v govulncheck)"
+python3 scripts/verify-release.py dist --version "$RELEASE_VERSION" --expect-render-deck --expected-go-version go1.27.5 --govulncheck "$(command -v govulncheck)"
 ```
 
 The verifier requires the approved version on every archive and checks the
@@ -39,8 +44,10 @@ well as the source tree. The candidate command also requires the
 `render_deck` MCP tool and runs the host's extracted binary through CLI and MCP
 smoke tests, including an offline Deck render. Omit `--expect-render-deck` only
 when verifying the published v1.0.0 archive set, which predates curated
-package artwork and has the original three MCP tools. The v1.1.0 snapshot
-version is `1.1.0`, matching the approved archive and binary version. Use a
+package artwork and has the original three MCP tools. GoReleaser and the staged formula use the same validated
+version. Update `release/VERSION` when preparing a new candidate. Release-related
+PRs and the configured stabilization branches use this file. Manual dispatches
+use the explicit input. Both paths reject versions already tagged. Use a
 fresh checkout for each snapshot comparison. GoReleaser writes to `dist/`.
 Keep it disposable and verify its path before any cleanup.
 
@@ -50,8 +57,8 @@ curated **Unreleased** entries in [CHANGELOG.md](../CHANGELOG.md). For the
 approved release, record its version and actual publication date. Preserve
 the existing released sections.
 
-For a tagged v1.1.0 Go install, the module version in build metadata is
-`v1.1.0` and the application reports `1.1.0`, like the archives and Homebrew.
+For a tagged Go install, the module version in build metadata is
+`vX.Y.Z` and the application reports `X.Y.Z`, like the archives and Homebrew.
 The Go job in the [public install workflow](../.github/workflows/public-release-installs.yml)
 checks the embedded module path, module version, compiler, and application
 version. Enter the published tag that the public Homebrew tap currently
@@ -65,7 +72,7 @@ The [formula template](../release/Formula/depdeck.rb.in) builds
 `./cmd/depdeck` from source. Its test checks the version and the Check
 envelope. The preflight workflow serves a Git archive of the candidate on
 loopback, installs via a disposable tap, and runs `brew test`. It uses
-`1.1.0` as the staged formula's version. The staged and public checks
+the candidate version for the staged formula. The staged and public checks
 require the embedded compiler to match Homebrew's installed Go and require
 a stable version at or above Go 1.27.5. Release archives and public Go
 module installs still use the exact release compiler. The production
