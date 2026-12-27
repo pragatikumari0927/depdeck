@@ -1,0 +1,76 @@
+name: Verify release access
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publisher-access.yml']
+
+permissions: {}
+
+jobs:
+  verify:
+    if: >-
+      github.repository_id == '1365062444' &&
+      github.repository == 'pragatikumari0927/depdeck' &&
+      github.actor_id == github.repository_owner_id &&
+      github.triggering_actor == github.actor &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      # No checkout, action, shared cache, secret store or deployment environment.
+      - name: Verify one repository and negotiate a dry run
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import base64
+          import http.client
+          import json
+          import os
+          import subprocess
+          import tempfile
+
+          repo = "pragatikumari0927/depdeck"
+          token = os.environ.pop("GH_TOKEN")
+          api = http.client.HTTPSConnection("api.github.com", timeout=15)
+          api.request("GET", "/installation/repositories?per_page=2", headers={
+              "Authorization": "Bearer " + token,
+              "User-Agent": "depdeck-publisher-check",
+              "Accept": "application/vnd.github+json",
+          })
+          response = api.getresponse()
+          if response.status != 200:
+              raise SystemExit(f"Cannot establish installation scope (HTTP {response.status})")
+          data = json.loads(response.read())
+          api.close()
+          repos = data["repositories"]
+          if (data["total_count"] != 1 or len(repos) != 1 or
+                  repos[0]["id"] != 1365062444 or repos[0]["full_name"] != repo):
+              raise SystemExit("Unexpected installation scope")
+          print("Confirmed a single repository:", repo)
+
+          url = "https://github.com/" + repo + ".git"
+          auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
+          with tempfile.TemporaryDirectory() as tmp:
+              env = {
+                  "PATH": os.environ["PATH"], "HOME": tmp, "GIT_CONFIG_NOSYSTEM": "1",
+                  "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "2",
+                  "GIT_CONFIG_KEY_0": "http.followRedirects", "GIT_CONFIG_VALUE_0": "false",
+                  "GIT_CONFIG_KEY_1": "http.https://github.com/.extraheader",
+                  "GIT_CONFIG_VALUE_1": "Authorization: Basic " + auth,
+              }
+              for args in [
+                  ["init", "--bare"],
+                  ["fetch", "--no-tags", "--depth=1", url, "refs/heads/main"],
+                  ["push", "--dry-run", "--no-follow-tags", url,
+                   "FETCH_HEAD:refs/heads/depdeck-permission-check"],
+              ]:
+                  result = subprocess.run(["git", *args], cwd=tmp, env=env,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  if result.returncode != 0:
+                      raise SystemExit("Git " + args[0] + " failed")
+          print("Git push dry run passed. No refs were sent.")

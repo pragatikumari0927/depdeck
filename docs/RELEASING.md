@@ -94,19 +94,55 @@ and generate the formula into a checkout of the tap.
 node scripts/release-formula.mjs "$tag" "depdeck-$tag.tar.gz" /path/to/homebrew-tap/Formula/depdeck.rb
 ```
 
-Review the URL, version, and SHA-256 in the generated formula. Commit that file
-in the tap and open a PR using a separately scoped tap credential. Use the
-repository release credential for GitHub Releases. Keep both credentials in
-their respective secret stores.
+## Publishing controls for v1.2.0
+
+**Staging is locked.** The reviewer ID in [the guard](../scripts/publisher_guard.py)
+is zero. The guard stops before requesting an environment. The
+[policy tests](../scripts/test_publisher_guard.py) also assert this lock.
+Merging the workflow does not create a tag, a draft, or a release.
+
+The release and the [Homebrew tap](https://github.com/pragatikumari0927/homebrew-tap/blob/main/PUBLISHING.md)
+use separate job tokens issued by GitHub in their own repositories. There is
+no shared credential or stored publishing token. Run [Verify release access](../.github/workflows/publisher-access.yml)
+on main as the repository owner. It checks the installation's single repository
+and negotiates a Git push with `--dry-run`. This checks access without exercising
+release creation, tag creation, or branch protection rules.
+
+### Before enabling staging
+
+1. Wait for the owner to designate an independent reviewer with access to both
+   repositories. Verify their numeric GitHub user ID. Configure the
+   `depdeck-release` environment with only that reviewer. Prevent self-review,
+   disable administrator bypass, and allow only the exact `main` branch.
+   Apply the corresponding policy to `depdeck-tap` in the tap repository.
+2. In separate reviewed changes, pin the reviewer ID and adapt the lock tests
+   to assert that ID and exercise the zero-ID refusal. Never accept the reviewer
+   as a dispatch input. Recheck both access workflows and both environment
+   policies. Check the main branch rules and protect release tags.
+3. On the resulting Depdeck main commit, verify the latest test and release
+   preflight runs, including the staged Homebrew install. Record the full commit
+   and the SHA-256 of `checksums.txt` from preflight. Discard earlier results
+   when the candidate changes. Run preflight before tagging.
+4. Obtain explicit permission to tag that commit. Once the tag exists, the
+   owner may start a fresh [draft workflow](../.github/workflows/stage-release.yml)
+   on main with the recorded commit and digest. The reviewer must check both
+   against the preflight run before approving this run. Reruns are refused.
+
+The build job verifies an offline GoReleaser snapshot and the approved digest
+with read-only access. A separate job checks the tag, commit, manifest and
+archives, then prepares an unpublished draft for the existing tag. It cannot
+create a missing tag through this command. Inspect the assets and release
+notes before separately authorizing publication. These checks govern the
+workflow. They do not revoke a maintainer's direct repository privileges.
 
 ## Publication and rollback
 
-After explicit release approval, tag the exact reviewed commit, build the
-GitHub release draft with GoReleaser, attach the reviewed notes, and verify the
-archives and checksums before publishing the draft. Then update the tap and
-verify public `brew install` and the versioned `go install` command from a
-clean environment. Once both public installs pass, update the shared PR
-default tag in the [public install workflow](../.github/workflows/public-release-installs.yml)
+After separate publication approval, publish the reviewed draft. Follow the
+tap's approval process for a formula proposal using the exact published source
+tarball digest. Review the URL, version, SHA-256 and staged install in the tap
+PR before merging. Verify public `brew install` and the versioned `go install`
+command from a clean environment. Once both public installs pass, update
+the shared PR default tag in the [public install workflow](../.github/workflows/public-release-installs.yml)
 to match the public Homebrew tap.
 
 If a published artifact is wrong, stop distribution, mark the release as
