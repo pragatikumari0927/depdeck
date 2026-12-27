@@ -505,3 +505,66 @@ func TestScanFollowsProjectParentAfterSymlink(t *testing.T) {
 		}
 	}
 }
+
+func TestNPMScanProtectsCargoFiles(t *testing.T) {
+	for _, mode := range []string{"root", "workspace-root", "workspace-member"} {
+		for _, name := range []string{"Cargo.toml", "Cargo.lock"} {
+			t.Run(mode+"/"+name, func(t *testing.T) {
+				root := t.TempDir()
+				writeWorkspaceFixture(t, root, "package.json", `{"workspaces":["member"],"dependencies":{"sample":"*"}}`)
+				writeWorkspaceFixture(t, root, "member/package.json", `{"name":"member"}`)
+				args := []string{"scan"}
+				if mode != "root" {
+					args = append(args, "--workspaces")
+				}
+				dir := root
+				if mode == "workspace-member" {
+					dir = filepath.Join(root, "member")
+				}
+				registry := &workspaceFixtureRegistry{}
+				reject := func(target string) {
+					t.Helper()
+					out, diag, code := workspaceCLI(pipeline.Options{Registry: registry}, append(args, "--out", target, root)...)
+					if code != 2 || out != "" || !strings.Contains(diag, "overwrite") || len(registry.called) != 0 {
+						t.Fatalf("target %q: exit %d, stdout %q, stderr %q, calls %v", target, code, out, diag, registry.called)
+					}
+				}
+				target := filepath.Join(dir, name)
+				writeWorkspaceFixture(t, dir, name, "original")
+				reject(target)
+				if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
+					t.Fatalf("changed %s: %v", name, err)
+				}
+				alias := filepath.Join(root, "deck.html")
+				if err := os.Link(target, alias); err != nil {
+					t.Fatal(err)
+				}
+				reject(alias)
+				if err := os.Remove(target); err != nil {
+					t.Fatal(err)
+				}
+				reject(target)
+				if _, err := os.Lstat(target); !os.IsNotExist(err) {
+					t.Fatalf("reserved path used: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestNPMScanProtectsMovedCargoFile(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceFixture(t, root, "package.json", `{"dependencies":{"sample":"*"}}`)
+	writeWorkspaceFixture(t, root, "Cargo.lock", "original")
+	target := filepath.Join(root, "deck.html")
+	registry := workspaceFetchFunc(func(context.Context, string, string) (*types.Dependency, error) {
+		return &types.Dependency{}, os.Rename(filepath.Join(root, "Cargo.lock"), target)
+	})
+	_, diag, code := workspaceCLI(pipeline.Options{Registry: registry}, "scan", "--out", target, root)
+	if code != 2 || !strings.Contains(diag, "overwrite") {
+		t.Fatalf("exit %d: %s", code, diag)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
+		t.Fatalf("moved Cargo.lock changed: %v", err)
+	}
+}

@@ -87,6 +87,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	var workspaces *bool
 	var ecosystem, label string
 	var weights bool
+	var include []string
 	if command == "scan" {
 		fs.BoolVar(&weights, "cargo-weights", false, "Measure exact Cargo pins using Cargo.lock and verified local public archives. Never download.")
 		fs.StringVar(&label, "project-label", "", "Set a display title for HTML output only.")
@@ -94,6 +95,13 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		fs.BoolVar(&opt.GitHub, "github", false, "Look up public GitHub stars for repositories declared by npm.")
 		jsonHelp += " This mode skips the HTML Deck."
 		output = fs.String("out", "", "Write the Deck to this file. The default is deck.html beside package.json. Use - for standard output.")
+		fs.Func("include", "Append root declarations: peer, bundled, or peer,bundled.", func(value string) error {
+			if include != nil {
+				return errors.New("use --include once with a comma-separated list")
+			}
+			include = strings.SplitN(value, ",", 3)
+			return nil
+		})
 		workspaces = fs.Bool("workspaces", false, "Scan declared npm workspace members and write workspace-deck.html by default.")
 	}
 	jsonMode := fs.Bool("json", false, jsonHelp)
@@ -155,6 +163,10 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 	if fs.NArg() == 1 {
 		path = fs.Arg(0)
 	}
+	if ecosystem == "cargo" && include != nil {
+		_, _ = fmt.Fprintln(stderr, "Omit --include for Cargo. Peer and bundled declarations require npm.")
+		return 2
+	}
 	if command == "scan" && ecosystem != "npm" {
 		if ecosystem != "cargo" {
 			_, _ = fmt.Fprintln(stderr, "Use --ecosystem npm or --ecosystem cargo.")
@@ -176,6 +188,10 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 			return 2
 		}
 		return 0
+	}
+	if include != nil && *workspaces {
+		_, _ = fmt.Fprintln(stderr, "Use --include with a root scan only. Omit --workspaces.")
+		return 2
 	}
 	if *noCache {
 		if opt.Cache == nil {
@@ -217,7 +233,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 		return runWorkspaceScan(ctx, path, *output, *jsonMode, opt, display, stdout, stderr)
 	}
 
-	project, err := pipeline.ReadRoot(path)
+	project, err := pipeline.ReadRoot(path, include)
 	if err != nil {
 		reportAssessmentError(stderr, err)
 		return 2
@@ -230,37 +246,37 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 			target = filepath.Join(filepath.Dir(project.Manifest.Path), "deck.html")
 		}
 		inputs := []parser.WorkspaceInput{project.Manifest, project.Lockfile}
-		fileTarget, validate, err = prepareOutput(ctx, target, inputs, false)
+		fileTarget, validate, err = prepareOutput(ctx, target, npmOutputInputs(inputs), false)
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 	}
-	deps, err := pipeline.AssessRoot(ctx, project, opt)
+	data, err := pipeline.AssessRoot(ctx, project, opt)
 	if err != nil {
 		reportAssessmentError(stderr, err)
 		return 2
 	}
-	warnings(deps, stderr)
+	warnings(data.Dependencies, stderr)
 	if *jsonMode {
-		if err := json.NewEncoder(stdout).Encode(types.WrapCards("scan", types.DeckData{Dependencies: deps}, time.Now(), opt.GitHub)); err != nil {
+		if err := json.NewEncoder(stdout).Encode(types.WrapCards("scan", data, time.Now(), opt.GitHub)); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 		return 0
 	}
 	if *output == "-" {
-		if err := display.Render(deps, stdout); err != nil {
+		if err := display.Deck(data, stdout); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
 		}
 		return 0
 	}
-	if err := replaceHTML(fileTarget, func(w io.Writer) error { return display.Render(deps, w) }, validate); err != nil {
+	if err := replaceHTML(fileTarget, func(w io.Writer) error { return display.Deck(data, w) }, validate); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	_, _ = fmt.Fprintf(stderr, "Wrote %s (%d cards)\n", target, len(deps))
+	_, _ = fmt.Fprintf(stderr, "Wrote %s (%d cards)\n", target, len(data.Dependencies))
 	return 0
 }
 
@@ -399,6 +415,27 @@ func snapshotFile(path string) (os.FileInfo, error) {
 	return f.Stat()
 }
 
+// npmOutputInputs reserves the Cargo files beside each selected npm manifest.
+// Keep their original identities too, in case they move during assessment.
+func npmOutputInputs(inputs []parser.WorkspaceInput) []parser.WorkspaceInput {
+	protected := make([]parser.WorkspaceInput, len(inputs), 3*len(inputs))
+	copy(protected, inputs)
+	seen := make(map[string]bool)
+	for _, input := range inputs {
+		dir := filepath.Dir(input.Path)
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		for _, name := range []string{"Cargo.toml", "Cargo.lock"} {
+			path := filepath.Join(dir, name)
+			info, _ := snapshotFile(path)
+			protected = append(protected, parser.WorkspaceInput{Path: path, Info: info})
+		}
+	}
+	return protected
+}
+
 // prepareOutput protects the selected inputs before assessment and immediately
 // before replacement. Both checks and the write use the same resolved directory.
 func prepareOutput(ctx context.Context, target string, inputs []parser.WorkspaceInput, workspace bool) (string, func() error, error) {
@@ -427,13 +464,15 @@ func prepareOutput(ctx context.Context, target string, inputs []parser.Workspace
 		if workspace {
 			return fmt.Errorf("output %q would overwrite workspace input %q", path, input)
 		}
-		if filepath.Base(inputs[0].Path) == "Cargo.toml" {
-			return fmt.Errorf("output %q would overwrite project input %q", target, filepath.Base(input))
+		if filepath.Base(inputs[0].Path) != "Cargo.toml" {
+			switch input {
+			case inputs[0].Path:
+				return fmt.Errorf("output %q would overwrite the input manifest", target)
+			case inputs[1].Path:
+				return fmt.Errorf("output %q would overwrite the input lockfile", target)
+			}
 		}
-		if input == inputs[0].Path {
-			return fmt.Errorf("output %q would overwrite the input manifest", target)
-		}
-		return fmt.Errorf("output %q would overwrite the input lockfile", target)
+		return fmt.Errorf("output %q would overwrite project input %q", target, filepath.Base(input))
 	}
 	if err := validate(); err != nil {
 		return "", nil, err

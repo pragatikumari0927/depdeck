@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pragatikumari0927/depdeck/internal/pipeline"
 	"github.com/pragatikumari0927/depdeck/pkg/flavor"
+	"github.com/pragatikumari0927/depdeck/pkg/parser"
 	"github.com/pragatikumari0927/depdeck/pkg/registry"
 	"github.com/pragatikumari0927/depdeck/pkg/render"
 	"github.com/pragatikumari0927/depdeck/pkg/types"
@@ -23,6 +24,7 @@ import (
 const maxFrameBytes = 16 << 20
 
 type listArgs struct {
+	Include      []string    `json:"include"`
 	GitHub       bool        `json:"github"`
 	CargoWeights bool        `json:"cargo_weights"`
 	Ecosystem    string      `json:"ecosystem"`
@@ -42,6 +44,7 @@ type checkArgs struct {
 }
 
 type renderDeckArgs struct {
+	Include      []string    `json:"include"`
 	GitHub       bool        `json:"github"`
 	ProjectLabel *string     `json:"project_label"`
 	CargoWeights bool        `json:"cargo_weights"`
@@ -60,13 +63,21 @@ func New(opt pipeline.Options) *mcp.Server {
 	requiredString := map[string]any{"type": "string", "minLength": 1}
 	flavorEnum := map[string]any{"type": "string", "enum": []flavor.Mode{flavor.Rule, flavor.None}}
 	github := map[string]any{"type": "boolean", "description": "Opt in to public repository stars. Sends the npm-declared owner and repo to GitHub."}
+	includeSchema := map[string]any{
+		"type": "array", "description": "Root npm declarations only. Show peer requirements or bundled names separately from direct Cards.",
+		"items":    map[string]any{"type": "string", "enum": []string{"peer", "bundled"}},
+		"minItems": 1, "maxItems": 2, "uniqueItems": true,
+	}
 	tagEnum := map[string]any{"type": "string", "enum": []types.Tag{
 		types.TagDependencies, types.TagDevDependencies, types.TagOptionalDependencies,
 	}}
 
 	register(server, "list_deck", "List direct dependencies in a root package.json by default. Use tag for one npm group and flavor for rule or none. Results include npm Fetch errors. For offline Cargo.toml declarations across all targets, set ecosystem to cargo and omit tag and flavor. Set cargo_weights to true to verify exact direct pins and measure cached public crates without downloading. For npm, set github to true to request public stars for repositories declared by npm.",
-		"path", map[string]any{"path": requiredString, "ecosystem": ecosystem, "cargo_weights": weights, "tag": tagEnum, "github": github, "flavor": flavorEnum},
+		"path", map[string]any{"path": requiredString, "ecosystem": ecosystem, "cargo_weights": weights, "include": includeSchema, "tag": tagEnum, "github": github, "flavor": flavorEnum},
 		func(ctx context.Context, args listArgs) (any, error) {
+			if args.Ecosystem == "cargo" && len(args.Include) > 0 {
+				return nil, errors.New("omit include for Cargo. Peer and bundled declarations require npm")
+			}
 			if args.Ecosystem == "cargo" && args.GitHub {
 				return nil, errors.New("omit github for Cargo. GitHub enrichment requires npm repository metadata")
 			}
@@ -94,11 +105,15 @@ func New(opt pipeline.Options) *mcp.Server {
 			requestOpt.Flavor = args.Flavor
 			requestOpt.GitHub = args.GitHub
 			requestOpt.Tag = args.Tag
-			deps, err := pipeline.Run(ctx, args.Path, requestOpt)
+			project, err := pipeline.ReadRoot(args.Path, args.Include)
 			if err != nil {
-				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
+				return nil, rootError(err)
 			}
-			return types.DeckData{Dependencies: deps}, nil
+			data, err := pipeline.AssessRoot(ctx, project, requestOpt)
+			if err != nil {
+				return nil, rootError(err)
+			}
+			return data, nil
 		})
 
 	register(server, "get_card", "Look up facts for one public npm package by name, such as react or @scope/package. Use flavor to choose rule or none. Call list_deck to check project membership. If npm data is unavailable, the Card includes a Fetch error. Set github to true to request public stars for repositories declared by npm.",
@@ -133,7 +148,7 @@ func New(opt pipeline.Options) *mcp.Server {
 			requestOpt.Flavor = flavor.Rule
 			check, err := pipeline.Check(ctx, args.Path, requestOpt)
 			if err != nil {
-				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
+				return nil, rootError(err)
 			}
 			return check, nil
 		})
@@ -141,6 +156,7 @@ func New(opt pipeline.Options) *mcp.Server {
 	register(server, "render_deck", "Create a self-contained Pixel Archive HTML Deck in the project. npm is the default and may contact npm. Use project_label for an optional display title. For offline Cargo.toml declarations, set ecosystem to cargo and omit flavor. Set cargo_weights to true to measure verified local public crates. Use out for a new relative .html file. Defaults to deck.html for npm or cargo-deck.html for Cargo. Never overwrites a file. Returns relative path, Card count and byte size. For npm, set github to true to request public stars for repositories declared by npm.",
 		"path", map[string]any{
 			"path":      requiredString,
+			"include":   includeSchema,
 			"github":    github,
 			"ecosystem": ecosystem, "cargo_weights": weights,
 			"project_label": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "description": "Optional display title, at most 256 UTF-8 bytes. Does not affect package identity."},
@@ -148,6 +164,9 @@ func New(opt pipeline.Options) *mcp.Server {
 			"flavor":        flavorEnum,
 		},
 		func(ctx context.Context, args renderDeckArgs) (any, error) {
+			if args.Ecosystem == "cargo" && len(args.Include) > 0 {
+				return nil, errors.New("omit include for Cargo. Peer and bundled declarations require npm")
+			}
 			if args.Ecosystem == "cargo" && args.GitHub {
 				return nil, errors.New("omit github for Cargo. GitHub enrichment requires npm repository metadata")
 			}
@@ -195,9 +214,9 @@ func New(opt pipeline.Options) *mcp.Server {
 			}
 			requestOpt.Flavor = args.Flavor
 			requestOpt.GitHub = args.GitHub
-			project, err := pipeline.ReadRoot(args.Path)
+			project, err := pipeline.ReadRoot(args.Path, args.Include)
 			if err != nil {
-				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
+				return nil, rootError(err)
 			}
 			root, err := os.OpenRoot(filepath.Dir(project.Manifest.Path))
 			if err != nil {
@@ -207,17 +226,24 @@ func New(opt pipeline.Options) *mcp.Server {
 			if err := checkDeckOutput(root, output); err != nil {
 				return nil, err
 			}
-			deps, err := pipeline.AssessRoot(ctx, project, requestOpt)
+			data, err := pipeline.AssessRoot(ctx, project, requestOpt)
 			if err != nil {
-				return nil, errors.New("could not assess the project, check that path points to a readable package.json")
+				return nil, rootError(err)
 			}
-			result, err := writeDeckFile(ctx, root, output, deps, display)
+			result, err := writeDeckFile(ctx, root, output, data, display)
 			if err != nil {
 				return nil, err
 			}
 			return result, nil
 		})
 	return server
+}
+
+func rootError(err error) error {
+	if errors.Is(err, parser.ErrAppendixLimit) {
+		return parser.ErrAppendixLimit
+	}
+	return errors.New("could not assess the project, check that path points to a readable package.json")
 }
 
 // ServeStdio runs one MCP session on the process input and output streams.

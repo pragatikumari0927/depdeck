@@ -1,6 +1,6 @@
 # Development
 
-The minimum source build version is Go 1.26.11. Use a current security patch
+The minimum source build version is Go 1.26.12. Use a current security patch
 for your Go release line and the exact compiler in the release guide for
 release builds. [ADR-0023](adr/0023-go-patched-toolchains.md)
 

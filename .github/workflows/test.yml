@@ -16,12 +16,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Build the test matrix from the pinned Go versions instead of repeating them:
+  # the minimum comes from the go.mod "go" line and the release compiler from
+  # release-preflight.yml. Linux and Windows run both; macOS runs stable only,
+  # which halves the macOS arm64 jobs that wait on scarce hosted runners (#153).
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      include: ${{ steps.build.outputs.include }}
+      minimum_go: ${{ steps.build.outputs.minimum_go }}
+      release_go: ${{ steps.build.outputs.release_go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read pinned Go versions and build the matrix
+        id: build
+        run: python3 scripts/ci_go_matrix.py >> "$GITHUB_OUTPUT"
+
   test:
+    needs: matrix
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        go: ['1.26.11', stable]
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -30,10 +49,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ matrix.go }}
+          go-version: ${{ matrix.go == 'minimum' && needs.matrix.outputs.minimum_go || 'stable' }}
       - run: go mod verify
       - run: go vet ./...
-      - if: runner.os == 'Linux' && matrix.go != 'stable'
+      - if: runner.os == 'Linux' && matrix.go == 'minimum'
         run: go test -race ./...
       - name: Race tests with coverage
         if: runner.os == 'Linux' && matrix.go == 'stable'
@@ -68,7 +87,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.11'
+          go-version-file: go.mod
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.3'
@@ -113,9 +132,33 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
       - run: golangci-lint run ./...
-      - name: Vulnerabilities
+      - name: Vulnerabilities (stable Go)
         run: |
           govulncheck -version
+          govulncheck ./...
+      # Also scan with the Go versions depdeck pins (#152): the go.mod minimum
+      # and the release compiler from release-preflight.yml. GOTOOLCHAIN=local
+      # keeps each scan on the selected compiler.
+      - name: Read pinned Go versions
+        id: pinned-go
+        run: python3 scripts/ci_go_matrix.py >> "$GITHUB_OUTPUT"
+      - name: Select the go.mod minimum Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.pinned-go.outputs.minimum_go }}
+      - name: Vulnerabilities (go.mod minimum Go)
+        run: |
+          export GOTOOLCHAIN=local
+          go version
+          govulncheck ./...
+      - name: Select the release Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.pinned-go.outputs.release_go }}
+      - name: Vulnerabilities (release Go)
+        run: |
+          export GOTOOLCHAIN=local
+          go version
           govulncheck ./...
       - name: Secrets in candidate history and source
         run: |
@@ -124,7 +167,7 @@ jobs:
 
   quality-gate:
     if: always()
-    needs: [test, browser, security]
+    needs: [matrix, test, browser, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -136,4 +179,7 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
-        run: python scripts/check_quality_gate.py "$TEST_RESULT" "$BROWSER_RESULT" "$SECURITY_RESULT"
+          MATRIX_RESULT: ${{ needs.matrix.result }}
+        run: |
+          test "$MATRIX_RESULT" = success
+          python scripts/check_quality_gate.py "$TEST_RESULT" "$BROWSER_RESULT" "$SECURITY_RESULT"

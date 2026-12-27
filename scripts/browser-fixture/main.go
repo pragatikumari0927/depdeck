@@ -71,6 +71,17 @@ func renderFixture(deps []types.Dependency) error {
 			},
 		}}, os.Stdout)
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--appendix" {
+		return render.Options{}.Deck(types.DeckData{Dependencies: deps, Additional: &types.Appendix{
+			Coverage: map[string]string{"peer": "complete", "bundled": "partial"},
+			Entries: []types.Declaration{
+				{Kind: "peer", Name: "@demo/host", DeclaredVersion: "^2", Optional: new(true), Source: "package.json"},
+				{Kind: "peer", Name: "vite", DeclaredVersion: "<img src=x onerror=alert(2)>", Optional: new(false), Source: "package.json"},
+				{Kind: "bundled", Name: "a-bundled-dependency-with-a-long-name-for-narrow-screens", Source: "package.json"},
+			},
+			Warnings: []string{"Some bundled names have no usable direct declaration."},
+		}}, os.Stdout)
+	}
 	return render.Render(deps, os.Stdout)
 }
 

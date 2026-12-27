@@ -16,6 +16,37 @@ verify_release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify_release)
 
 
+class CandidateTests(unittest.TestCase):
+    def test_candidate_identity(self):
+        metadata = {"project_name": "depdeck", "version": "1.2.0", "commit": "a" * 40}
+        verify_release.check_candidate(metadata, "1.2.0", "a" * 40)
+        for key, value in (("project_name", "other"), ("version", "1.1.0"), ("commit", "b" * 40)):
+            with self.subTest(key=key), self.assertRaises(SystemExit):
+                verify_release.check_candidate({**metadata, key: value}, "1.2.0", "a" * 40)
+        with self.assertRaises(SystemExit):
+            verify_release.check_candidate({**metadata, "commit": "abc"}, "1.2.0", "abc")
+
+    def test_binary_notices_and_target(self):
+        module = verify_release.DEPDECK_MODULE_PATH
+        dep = {"Path": "example.org/sdk", "Version": "v1.9.1"}
+        metadata = {"Path": module + "/cmd/depdeck", "Main": {"Path": module},
+                    "Settings": [{"Key": "GOOS", "Value": "linux"},
+                                 {"Key": "GOARCH", "Value": "arm64"}], "Deps": [dep]}
+        target = ("linux", "arm64")
+        notice = "example.org/sdk v1.9.1\n"
+        verify_release.check_dependencies(metadata, notice, target)
+        for changes, text, platform in [
+            ({}, "example.org/sdk v1.8.0", target),
+            ({}, "example.org/sdk v1.9.10", target),
+            ({}, notice, ("linux", "amd64")),
+            ({"Path": "other"}, notice, target),
+            ({"Deps": []}, notice, target),
+            ({"Deps": [{**dep, "Replace": {"Path": "../sdk"}}]}, notice, target),
+        ]:
+            with self.subTest(changes=changes, text=text, target=platform), self.assertRaises(SystemExit):
+                verify_release.check_dependencies({**metadata, **changes}, text, platform)
+
+
 class MCPReleaseSmokeTests(unittest.TestCase):
     def create_archive_set(self, dist, version_for_target, notice, default_version="1.1.0"):
         entries = []

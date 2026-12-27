@@ -22,9 +22,9 @@ const expectedWeight = {
   rows: [['optional-rare', '512 KiB'], ['runtime-legendary', '240 KiB'], ['vite', '0 B']],
 };
 
-function makeFixture(grouped) {
+function makeFixture(mode) {
   const args = ['run', './scripts/browser-fixture'];
-  if (grouped) args.push('--workspaces');
+  if (mode) args.push(mode);
   const result = spawnSync('go', args, {
     cwd: repo,
     encoding: 'buffer',
@@ -35,12 +35,14 @@ function makeFixture(grouped) {
   return result.stdout;
 }
 
-async function checkBrowser(grouped, rootNameStyle) {
-  console.log(grouped ? 'Workspace Deck' : 'Single-Roster Deck');
+async function checkBrowser(mode, rootNameStyle) {
+  const grouped = mode === '--workspaces';
+  const appendix = mode === '--appendix';
+  console.log(mode || 'Single-Roster Deck');
   const profile = await mkdtemp(path.join(tmpdir(), 'depdeck-browser-'));
   const firstDeck = path.join(profile, 'deck.html');
-  const first = makeFixture(grouped);
-  const second = makeFixture(grouped);
+  const first = makeFixture(mode);
+  const second = makeFixture(mode);
   assert.deepEqual(first, second, 'identical fixture assessments must produce identical HTML bytes');
   await writeFile(firstDeck, first);
 
@@ -223,7 +225,19 @@ async function checkBrowser(grouped, rootNameStyle) {
     assert.equal(hostile.injectedImages, 0, 'hostile version did not create an image element');
     assert.ok(first.toString('utf8').includes('&lt;script&gt;alert(&#39;fixture&#39;)&lt;/script&gt;'), 'source HTML contains escaped hostile name');
 
+    assert.equal(await evaluate('document.querySelectorAll(".appendix").length'), appendix ? 1 : 0);
+    if (appendix) {
+      assert.ok(first.length <= 512 * 1024);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll(".appendix summary")].map(n => n.textContent)`),
+        ['Peer requirements', 'Bundled declarations']);
+      assert.equal(await evaluate('document.querySelectorAll(".appendix img").length'), 0);
+      assert.equal(await evaluate('document.querySelector(".appendix dl").textContent.includes("<img src=x onerror=alert(2)>")'), true);
+      assert.equal(await evaluate('document.querySelector(".appendix .warning").checkVisibility()'), true);
+    }
     for (const [tag, names] of Object.entries(expected)) {
+      if (appendix) {
+        assert.equal(await evaluate('[...document.querySelectorAll(".appendix dt")].filter(n => n.checkVisibility()).length'), 3);
+      }
       await clickFilter(tag);
       const actual = await visibleNames();
       assert.deepEqual([...actual].sort(), [...names].sort(), `visible Cards for filter ${tag || 'all'}`);
@@ -246,6 +260,19 @@ async function checkBrowser(grouped, rootNameStyle) {
     }
     assert.equal(focusedFilter, true, 'keyboard navigation reaches a filter with a visible focus outline');
 
+    if (appendix) {
+      for (let i = 0; i < 12 && !await evaluate('document.activeElement.matches(".appendix summary")'); i++) {
+        for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      }
+      assert.equal(await evaluate('document.activeElement.matches(".appendix summary") && getComputedStyle(document.activeElement).outlineStyle !== "none"'), true);
+      const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+      for (const open of [false, true]) {
+        await send('Input.dispatchKeyEvent', { ...enter, type: 'keyDown', text: '\r' });
+        await send('Input.dispatchKeyEvent', { ...enter, type: 'keyUp' });
+        assert.equal(await evaluate('document.activeElement.closest("details").open'), open);
+      }
+      console.log('Appendix rows, escaping, warnings and keyboard disclosure: passed');
+    }
     if (grouped) {
       assert.equal(await evaluate('document.querySelectorAll(".workspace-section").length'), 3);
       const local = await evaluate('(() => {' +
@@ -274,7 +301,7 @@ async function checkBrowser(grouped, rootNameStyle) {
         const result = await evaluate('(() => {' +
           'document.documentElement.style.fontSize = ' + JSON.stringify(scale + '%') + ';' +
           'const root = document.documentElement;' +
-          'const targets = document.querySelectorAll(".masthead, .masthead h1, .summary dt, .atlas-row, .weight, .weight-coverage, .weight li, .weight bdi, .weight data, .name, .stats dd, .notice, .workspace-section-heading");' +
+          'const targets = document.querySelectorAll(".masthead, .masthead h1, .summary dt, .atlas-row, .weight, .weight-coverage, .weight li, .weight bdi, .weight data, .name, .stats dd, .notice, .workspace-section-heading, .appendix dt, .appendix dd, .appendix summary");' +
           'return { width: root.clientWidth, scrollWidth: root.scrollWidth,' +
           'overflow: [...targets].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()) };' +
           '})()');
@@ -334,7 +361,7 @@ async function checkBrowser(grouped, rootNameStyle) {
   }
 }
 
-checkBrowser(false).then(rootNameStyle => checkBrowser(true, rootNameStyle)).catch(error => {
+checkBrowser().then(rootNameStyle => checkBrowser('--workspaces', rootNameStyle)).then(() => checkBrowser('--appendix')).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

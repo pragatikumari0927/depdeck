@@ -32,13 +32,16 @@ func checkDeckOutput(root *os.Root, output string) error {
 	return nil
 }
 
-func writeDeckFile(ctx context.Context, root *os.Root, output string, deps []types.Dependency, display render.Options) (renderDeckData, error) {
+func writeDeckFile(ctx context.Context, root *os.Root, output string, data types.DeckData, display render.Options) (renderDeckData, error) {
 	var html bytes.Buffer
-	if err := display.Render(deps, &html); err != nil {
+	if err := display.Deck(data, &html); err != nil {
+		if errors.Is(err, render.ErrAppendixHTMLLimit) {
+			return renderDeckData{}, render.ErrAppendixHTMLLimit
+		}
 		return renderDeckData{}, errors.New("could not render the Deck")
 	}
 
-	return writeHTML(ctx, root, output, html.Bytes(), len(deps))
+	return writeHTML(ctx, root, output, html.Bytes(), len(data.Dependencies))
 }
 
 func writeHTML(ctx context.Context, root *os.Root, output string, html []byte, cards int) (renderDeckData, error) {

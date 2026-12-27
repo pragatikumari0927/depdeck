@@ -61,7 +61,7 @@ Open `deck.html` beside the manifest. A scan can contact public npm. You can ope
 
 ### Try the Pixel Archive from main
 
-Pixel Archive ships in v1.1.0. To try the latest changes on `main`, build from source with a patched Go toolchain. The minimum is Go 1.26.11.
+Pixel Archive ships in v1.1.0. To try the latest changes on `main`, build from source with a patched Go toolchain. The minimum is Go 1.26.12.
 
 ```sh
 git clone https://github.com/pragatikumari0927/depdeck.git
@@ -223,6 +223,20 @@ Check. The saved Deck still works offline.
 For an agent, see [GitHub stars over MCP](docs/guides/mcp-setup.md#look-up-github-stars).
 The [GitHub contract](docs/SPEC.md#github-enrichment) covers lookup limits
 and cache behavior.
+
+### See peer and bundled declarations (unreleased)
+
+The [npm appendix](docs/SPEC.md#dependency-appendix) shows which packages a project expects its host to provide and which
+ones it plans to bundle. Published v1.1.0 does not include this option.
+
+```sh
+depdeck scan --include peer,bundled .
+depdeck scan --include peer --json .
+```
+
+For MCP, add `"include": ["peer", "bundled"]` to `list_deck` or `render_deck`.
+These root declarations add no npm requests and do not affect Card counts
+or Check. They cannot confirm what was installed or packed.
 
 ### Scan an npm workspace
 

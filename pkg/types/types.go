@@ -146,6 +146,23 @@ type Envelope struct {
 // DeckData contains the dependencies in a project Deck.
 type DeckData struct {
 	Dependencies []Dependency `json:"dependencies"`
+	Additional   *Appendix    `json:"additional,omitempty"`
+}
+
+// Appendix records root declarations separately from assessed Cards.
+type Appendix struct {
+	Entries  []Declaration     `json:"entries"`
+	Coverage map[string]string `json:"coverage"`
+	Warnings []string          `json:"warnings"`
+}
+
+// Declaration describes a manifest role, without implying installation.
+type Declaration struct {
+	Kind            string `json:"kind"`
+	Name            string `json:"name"`
+	DeclaredVersion string `json:"declared_version,omitempty"`
+	Optional        *bool  `json:"optional,omitempty"`
+	Source          string `json:"source"`
 }
 
 // CheckPolicy contains the thresholds used by a Check.

@@ -308,7 +308,7 @@ func TestWriteDeckAbortsBeforePublication(t *testing.T) {
 	// Assessment has completed, but the caller cancels before publication.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := writeDeckFile(ctx, root, "cancelled.html", nil, render.Options{}); err != ctx.Err() {
+	if _, err := writeDeckFile(ctx, root, "cancelled.html", types.DeckData{}, render.Options{}); err != ctx.Err() {
 		t.Errorf("cancelled write: %v", err)
 	}
 	if _, err := root.Stat("cancelled.html"); !os.IsNotExist(err) {
@@ -322,7 +322,7 @@ func TestWriteDeckAbortsBeforePublication(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "new.html"), []byte("other"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeDeckFile(t.Context(), root, "new.html", nil, render.Options{}); err == nil {
+	if _, err := writeDeckFile(t.Context(), root, "new.html", types.DeckData{}, render.Options{}); err == nil {
 		t.Fatal("racing output overwritten")
 	}
 	if b, err := root.ReadFile("new.html"); err != nil || string(b) != "other" {
@@ -378,7 +378,7 @@ func TestCancelledDeckCleansUpOnlyItsOwnFile(t *testing.T) {
 				}
 				cancel()
 			}}
-			if _, err := writeDeckFile(interrupted, root, "deck.html", nil, render.Options{}); err != context.Canceled {
+			if _, err := writeDeckFile(interrupted, root, "deck.html", types.DeckData{}, render.Options{}); err != context.Canceled {
 				t.Fatalf("got %v, want cancellation", err)
 			}
 			switch replacement {

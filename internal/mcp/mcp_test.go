@@ -63,6 +63,9 @@ func TestSDKToolsAndStandaloneCard(t *testing.T) {
 			t.Fatal(err)
 		}
 		properties := definition.Properties
+		if _, ok := properties["include"]; ok != (tool.Name == "list_deck" || tool.Name == "render_deck") {
+			t.Errorf("wrong include support on %s", tool.Name)
+		}
 		if arg, ok := properties["github"]; tool.Name == "check_deck" {
 			if ok {
 				t.Fatal("check_deck must stay npm-only")
@@ -86,14 +89,26 @@ func TestSDKToolsAndStandaloneCard(t *testing.T) {
 			if err := json.Unmarshal(encoded, &schema); err != nil {
 				t.Fatal(err)
 			}
-			if len(schema.Properties) != 7 || len(schema.Required) != 1 || schema.Required[0] != "path" ||
+			if len(schema.Properties) != 8 || len(schema.Required) != 1 || schema.Required[0] != "path" ||
 				schema.AdditionalProperties == nil || *schema.AdditionalProperties {
-				t.Errorf("render_deck schema = %s", encoded)
+				t.Errorf("%s schema = %s", tool.Name, encoded)
 			}
-			for _, property := range []string{"path", "out", "flavor", "ecosystem", "cargo_weights", "project_label", "github"} {
+			for _, property := range []string{"path", "out", "flavor", "ecosystem", "cargo_weights", "project_label", "github", "include"} {
 				if _, ok := schema.Properties[property]; !ok {
-					t.Errorf("render_deck schema omits %q: %s", property, encoded)
+					t.Errorf("%s schema omits %q: %s", tool.Name, property, encoded)
 				}
+			}
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"list_deck", "render_deck"} {
+		for _, include := range []any{[]string{}, []string{"peer", "peer"}, []string{"transitive"}, "peer", nil} {
+			result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"path": dir, "include": include}})
+			if err == nil && !result.IsError {
+				t.Errorf("%s accepted include=%v", tool, include)
 			}
 		}
 	}

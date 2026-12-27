@@ -41,7 +41,7 @@ checksum:
   algorithm: sha256
 
 snapshot:
-  version_template: "1.1.0"
+  version_template: '{{ .Env.RELEASE_VERSION }}'
 
 changelog:
   disable: true

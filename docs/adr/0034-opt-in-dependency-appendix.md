@@ -2,7 +2,11 @@
 
 **Date:** 2026-11-30
 
-**Status:** Proposed
+**Status:** Accepted on 2026-12-19 for peer and bundled declarations (Slice 1).
+Transitive traversal remains proposed.
+
+**Amends:** ADR-0002 only for an explicitly requested declaration appendix.
+The Roster, Card membership and single Tag rule stay unchanged.
 
 **Issue:** [#79](https://github.com/pragatikumari0927/depdeck/issues/79)
 
@@ -17,23 +21,40 @@ lockfile reader in ADR-0027 records a version pin for a direct entry. It
 does not resolve dependency edges, which are needed to tell a transitive
 instance from an unrelated record in the lockfile.
 
-## Proposed decision
+## Decision for Slice 1
 
-- Add an explicit `depdeck scan --include peer,bundled,transitive [path]`
-  option. Allow callers to pick any subset. Keep ordinary Scan, Check,
-  Rarity Atlas counts, and existing MCP behavior tied to the direct Roster.
-  Use a labeled appendix in HTML and an optional `data.additional` object
-  in the existing Scan envelope. Place the category on appendix entries
-  as a separate `kind`. Leave the direct Card Tag enum and its meaning intact.
-- `peer` lists each root `peerDependencies` declaration with its range and
-  `peerDependenciesMeta.optional` flag. It makes no claim about installation.
-  Preserve the peer declaration when the same name also has a direct Card.
-- `bundled` lists the package names declared for bundling. Honor both
-  `bundleDependencies` and `bundledDependencies` and npm's array and boolean
-  forms. If both keys supply conflicting declarations, report the ambiguity.
-  Attach an existing declared version when available. Explain any bundled
-  name with no matching declaration. Treat this as packaging intent without
-  claiming that a published archive contains the package.
+A peer requirement describes compatibility. A bundled declaration records
+packaging intent. Neither proves installation or archive contents. Keep these
+facts in a separate, labeled appendix so they cannot affect Card counts,
+Tags, assessment, Flavor, Check or Atlas totals.
+
+Root Scan accepts `--include peer,bundled` or either category alone.
+MCP `list_deck` and `render_deck` accept the same selection as a unique
+`include` array. A Tag filter selects direct Cards only. Check, standalone
+lookups and Workspace Decks have no appendix option.
+
+Read both roles from the same root manifest snapshot as the direct Roster.
+Use the peer's own range and optional metadata. Honor both bundle spellings,
+arrays and booleans. Expand true from `dependencies` only. If the spellings
+disagree, show a warning and no bundled rows. Keep overlapping roles,
+deduplicate within each role and sort peers first, then bundled names.
+Use the existing direct declaration precedence for bundled version context.
+
+CLI Scan JSON and MCP list responses add optional `data.additional` in
+schema 1.1 (1.3 with GitHub enrichment). Cargo rejects the selection.
+Existing requests omit it. Render metadata remains unchanged.
+Use the existing HTML renderer, with a combined 2,000-row ceiling and a
+512 KiB limit on the whole opt-in page. Keep the ordinary 47-Card fixture
+below 150,000 bytes. Appendix rows require no extra fetches or cache reads.
+
+The [SPEC](../SPEC.md#dependency-appendix) defines error handling, output
+fields and exact limits.
+
+## Deferred proposal for Slice 2
+
+The following traversal requires separate approval. Slice 1 rejects
+`transitive` and does not traverse any lockfile edges.
+
 - `transitive` lists reachable instances from npm lockfile versions 2 and 3.
   Use the `packages` map, dependency edges, and npm's resolution order from
   each issuer, including hoisting and scoped names. Seed traversal with root
@@ -45,32 +66,17 @@ instance from an unrelated record in the lockfile.
   Stop at unresolved edges and explain the resulting coverage gap.
   Do not infer reachability from path depth alone. Do not execute npm, read
   installed packages, or follow lockfile links outside the project.
-- Use lockfile versions and manifest declarations as source facts for
-  appendix rows. Avoid registry calls for these rows. Keep downloads, Chaos,
-  Flavor, policy verdicts, and rarity seals on the direct Deck. An appendix
-  row shows its role, declared requirement or lockfile version when known,
-  and its documented source.
-- Sort by kind, package name, and lockfile path. Preserve the 150 KB budget
-  for the standard 47-Card fixture. Set a separate limit for appendix work,
-  with a proposed cap of 2,000 rows and 512 KiB for the resulting HTML.
-  Return a clear error before writing output on limit violations. Prove
-  path containment and traversal bounds before adding the transitive mode.
 
 See npm's definitions of [peer and bundle declarations](https://docs.npmjs.com/cli/v11/configuring-npm/package-json)
 and the [lockfile package map](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json).
 
-## Verification required if accepted
+## Verification
 
-- Build the peer and bundle slice first. Test alias spellings, booleans,
-  optional peers, overlap with direct dependencies, and malformed entries.
-- Compare transitive traversal against npm-generated offline fixtures with
-  hoisted and nested instances, optional packages, missing edges, cycles,
-  workspace links, duplicates, and unrelated lockfile records. Check
-  stable ordering, JSON shape, HTML escaping, size, and zero additional
-  network requests. Retain all root-only Scan and Check tests.
+Use offline manifests for overlapping roles, optional peers, malformed fields,
+aliases, booleans, conflicting declarations and both limits. Compare real CLI
+and MCP responses, default output, request counts and escaped HTML. Verify
+keyboard navigation and layout in Chromium.
 
-## Decision needed
-
-Approve or revise the appendix and the reachable-lockfile definition of
-transitive. Set the bounds against representative fixtures before accepting
-an update to the SPEC. Keep ADR-0002 in effect for standard Decks.
+Before considering Slice 2, test hoisted, nested, scoped and unrelated
+instances, duplicates, cycles, stale roots, missing edges, workspace links
+and traversal bounds on reviewed lockfile fixtures.

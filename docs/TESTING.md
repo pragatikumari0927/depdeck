@@ -17,9 +17,13 @@ go test -race ./...
 Run the race check where the Go toolchain and compiler support it. Record any platform limit. Run the repository lint and security checks described in [DEVELOPMENT.md](DEVELOPMENT.md) and [SECURITY.md](SECURITY.md).
 
 The [CI workflow](../.github/workflows/test.yml) tests the minimum and stable Go
-versions on Linux, Windows, and macOS. The Linux jobs run race tests and the
+versions on Linux and Windows, and stable Go on macOS. The minimum comes from
+the `go.mod` `go` line. macOS runs one Go version to put fewer jobs in the
+scarce hosted macOS arm64 queue. The Linux jobs run race tests and the
 stable Linux job records statement coverage. The security job runs the Node
-tests, Go lint, vulnerability scanning, and secret scanning.
+tests, Go lint, vulnerability scanning, and secret scanning. Vulnerability
+scanning runs govulncheck three times: on stable Go, on the `go.mod` minimum,
+and on the release compiler pinned in `release-preflight.yml`.
 The `quality-gate` job depends on the complete test matrix, browser job, and
 security job. It runs even when a dependency fails or is skipped, and succeeds
 only when all three job results are `success`.
@@ -141,7 +145,7 @@ updates the visible count and handles zero matches.
 The `browser` job in the test workflow runs an offline Chromium regression on
 pushes to main, tag pushes, pull requests and manual dispatch. The required `quality-gate` depends on it.
 The job uses Node 24.22.3, the Playwright version pinned in
-[CI](../.github/workflows/test.yml) to install Chromium, and the Go 1.26.11
+[CI](../.github/workflows/test.yml) to install Chromium, and the Go 1.26.12
 minimum toolchain. It adds one Ubuntu runner and downloads Chromium plus its
 system libraries; the exact duration depends on GitHub-hosted runner cache and
 package download time.
@@ -151,10 +155,14 @@ The test builds a temporary Deck by running
 fixture is synthetic, includes the curated `vite` artwork, generated fallback
 artwork, all five Rarity states, all three dependency groups, degraded Cards,
 and hostile package text. It does not contact npm or use a project cache. The
-test renders the single-Roster and Workspace Deck fixtures twice and compares
+test renders the ordinary, appendix and Workspace Deck fixtures twice and compares
 the output bytes before opening each Deck as a local file in Chromium. The
 Workspace Deck includes a local reference and checks keyboard navigation
-between manifest sections.
+between manifest sections. The appendix fixture checks keyboard disclosure,
+escaped requirements, warning visibility, the 512 KiB limit and filter
+independence. Generate it with `go run ./scripts/browser-fixture --appendix`.
+The offline process tests compare Scan and MCP results and check that
+declarations add no registry requests.
 
 The browser check covers:
 

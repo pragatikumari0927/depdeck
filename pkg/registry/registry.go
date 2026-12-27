@@ -137,8 +137,8 @@ func (c *Client) Fetch(ctx context.Context, name, declared string) (*types.Depen
 				return nil, fmt.Errorf("remove corrupt cache %s: %w", name, err)
 			}
 			hasStale = false
-		} else if c.repositories && !bool(cached.RepositoriesChecked) {
-			// An expired legacy document cannot answer the opt-in request via 304.
+		} else if (c.repositories && !bool(cached.RepositoriesChecked)) || cached.needsLicenseRefresh() {
+			// A 304 cannot recover facts omitted by an older cache format.
 			hasStale = false
 		}
 	}
@@ -322,6 +322,7 @@ func (c *Client) attachDownloads(ctx context.Context, dep *types.Dependency, nam
 type packument struct {
 	Repository          repository              `json:"repository,omitempty"`
 	RepositoriesChecked checked                 `json:"repositories_checked,omitempty"`
+	LicensesChecked     checked                 `json:"licenses_checked,omitempty"`
 	Name                string                  `json:"name"`
 	DistTags            distTags                `json:"dist-tags"`
 	Versions            map[string]*versionMeta `json:"versions"`
@@ -350,13 +351,26 @@ func (p *packument) decode(r io.Reader) error {
 	return jsonfields.Object(r, map[string]any{
 		"name": &p.Name, "dist-tags": &p.DistTags, "versions": &p.Versions, "time": &p.Time,
 		"repository": &p.Repository, "repositories_checked": &p.RepositoriesChecked,
+		"licenses_checked": &p.LicensesChecked,
 	})
 }
 
 func (v *versionMeta) UnmarshalJSON(raw []byte) error {
-	return jsonfields.Object(bytes.NewReader(raw), map[string]any{
+	var legacy json.RawMessage
+	if err := jsonfields.Object(bytes.NewReader(raw), map[string]any{
 		"repository": &v.Repository, "license": &v.License, "dist": &v.Dist,
-	})
+		"licenses": &legacy,
+	}); err != nil {
+		return err
+	}
+	if len(legacy) != 0 && licenseString(v.License) == "" {
+		if fallback := legacyLicense(legacy); fallback != "" {
+			var err error
+			v.License, err = json.Marshal(fallback)
+			return err
+		}
+	}
+	return nil
 }
 
 type versionDist struct {
@@ -635,31 +649,7 @@ func npmBound(term string) string {
 
 // ValidPackageName reports whether name is a supported npm package identity.
 func ValidPackageName(name string) bool {
-	if len(name) == 0 || len(name) > 214 || strings.ToLower(name) != name || strings.TrimSpace(name) != name {
-		return false
-	}
-	parts := strings.Split(name, "/")
-	if strings.HasPrefix(name, "@") {
-		if len(parts) != 2 || len(parts[0]) < 2 || parts[1] == "" {
-			return false
-		}
-		parts[0] = strings.TrimPrefix(parts[0], "@")
-	} else if len(parts) != 1 {
-		return false
-	}
-	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") || strings.HasPrefix(part, "_") {
-			return false
-		}
-		for _, r := range part {
-			isLower := r >= 'a' && r <= 'z'
-			isDigit := r >= '0' && r <= '9'
-			if !isLower && !isDigit && !strings.ContainsRune("._~-", r) {
-				return false
-			}
-		}
-	}
-	return true
+	return types.ValidPackageName(name)
 }
 
 func licenseString(raw json.RawMessage) string {
@@ -674,6 +664,9 @@ func licenseString(raw json.RawMessage) string {
 			}
 			return r
 		}, s)
+		if strings.TrimSpace(s) == "" {
+			return ""
+		}
 		return s
 	}
 	return ""
@@ -752,10 +745,17 @@ func slimMetadata(r io.Reader, readLimit, retainLimit int64) ([]byte, error) {
 		return nil, errInvalidMetadata
 	}
 	p.RepositoriesChecked = true
+	p.LicensesChecked = true
 	if p.projectionTooLarge() {
 		p.clearRepositories()
 	}
 	slim, err := json.Marshal(p)
+	if err != nil || int64(len(slim)) <= retainLimit {
+		return slim, err
+	}
+	// A cache migration marker must never displace existing metadata.
+	p.LicensesChecked = false
+	slim, err = json.Marshal(p)
 	if err != nil || int64(len(slim)) <= retainLimit {
 		return slim, err
 	}

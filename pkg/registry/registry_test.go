@@ -1312,3 +1312,18 @@ func TestInvalidNPMComponentsRejectedBeforeLookup(t *testing.T) {
 		t.Errorf("invalid declarations made %d requests", got)
 	}
 }
+
+func TestLicenseStringRejectsBlankAfterSanitizing(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]string{
+		`"   "`:          "",
+		`"\u00a0\u2003"`: "",
+		`" \u202e\t "`:   "",
+		`" MIT "`:        " MIT ",
+		`"MIT OR ISC"`:   "MIT OR ISC",
+	} {
+		if got := licenseString([]byte(raw)); got != want {
+			t.Errorf("licenseString(%s) = %q, want %q", raw, got, want)
+		}
+	}
+}

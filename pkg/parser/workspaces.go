@@ -61,7 +61,7 @@ func (m *workspaceManifest) UnmarshalJSON(raw []byte) error {
 	fields := m.fields()
 	fields["name"] = &m.Name
 	fields["workspaces"] = &m.Workspaces
-	return jsonfields.Object(bytes.NewReader(raw), fields)
+	return jsonfields.Unique(bytes.NewReader(raw), fields)
 }
 
 type workspaceDiscovery struct {

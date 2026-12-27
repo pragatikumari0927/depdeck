@@ -3,13 +3,14 @@
 Frozen v1 technical contract. Claims are checkable against code. Index of why: [DECISIONS.md](DECISIONS.md). Successor ADRs 0016–0021 and 0027 update the original decisions for v1. Changing a marked claim requires changing the cited ADR first.
 
 The [Workspace Deck](#workspace-deck) adds a CLI-only opt-in to this contract.
+The [dependency appendix](#dependency-appendix) is opt-in for root npm scans.
 [GitHub enrichment](#github-enrichment) adds public repository stars by explicit request.
 
 [Cargo inventory](#cargo-inventory) is opt-in on both faces. The npm flow and defaults below apply unless Cargo is selected.
 
 ## Non-goals
 
-Current builds do not implement: `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitives, `peerDependencies`, or `bundledDependencies` on the Deck. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
+Current builds do not implement: `--flavor=ai` runtime (flag errors); `depdeck serve`; MCP `audit` / `search_deck` / `compare_decks`; private-registry auth; transitive traversal or treating peer and bundled declarations as direct Cards. The root `package-lock.json` may supply `resolved_version` for direct dependencies only; other lockfile formats are not read. The registry selects a version that matches the declared npm range. MCP `render_html` was not implemented; the additive `render_deck` tool uses the canonical renderer.
 
 Requires ADR-0002, ADR-0005, ADR-0007, ADR-0011, and DECISIONS.md v2 to change.
 
@@ -83,7 +84,7 @@ Successful CLI `--json` and MCP results:
 
 | `tool` (CLI) | `tool` (MCP) | `data` |
 |--------------|--------------|--------|
-| `scan` | `list_deck` | npm `{ "dependencies": [ Dependency, ... ] }` or [Cargo inventory](#cargo-inventory) |
+| `scan` | `list_deck` | npm `{ "dependencies": [ Dependency, ... ] }` with optional `additional` or [Cargo inventory](#cargo-inventory) |
 | `check` | `check_deck` | `{ "pass", "flagged", "reason", "policy", "dependencies" }` |
 | (none) | `get_card` | one standalone Card, without project-only fields |
 | (none) | `render_deck` | `{ "output", "cards", "bytes" }` for a generated HTML Deck |
@@ -100,12 +101,12 @@ Commands: `scan [path]`, `check [path]`, `doctor`, and `mcp`. Path is optional f
 
 Scan accepts `--ecosystem npm` (default) or [`--ecosystem cargo`](#cargo-inventory).
 
-Flags for npm `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache`. `scan` also accepts `--github` and `--out` (default `deck.html` next to that `package.json`; `-` writes HTML to stdout).
+Flags for npm `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-cache`. `scan` also accepts `--include` for the root npm appendix, `--github` and `--out` (default `deck.html` next to that `package.json`; `-` writes HTML to stdout).
 
 - `--json`: envelope on stdout; no HTML file.
 - Default `scan`: write HTML; one line on stderr `Wrote <path> (N cards)`, where `<path>` is the output file.
 - Plain `check` writes one human-readable verdict line to stdout. `--json` carries the stable reason codes. Fetch warnings go to stderr.
-- File output may replace a previous Deck. Protect the input manifest and the adjacent root `package-lock.json`, including aliases. Reserve the lockfile path even when it is absent. Check before assessment and again before atomic replacement. See [Workspace outputs](#outputs) for the additional member manifests.
+- File output may replace a previous Deck. Protect the input manifest and adjacent `package-lock.json`, `Cargo.toml` and `Cargo.lock`, including aliases. Reserve these adjacent paths even when absent. Check before assessment and again before atomic replacement. See [Workspace outputs](#outputs) for the additional member manifests.
 - No `--both`.
 - `--flavor=ai`: exit `2`; stderr contains `ai` and `v1.1`; no rule Flavor; no HTML.
 
@@ -115,12 +116,12 @@ Requires ADR-0001, ADR-0005, ADR-0006, ADR-0010, ADR-0019, ADR-0021.
 
 ## MCP surface
 
-Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK pinned in [go.mod](../go.mod) and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.11` per ADR-0023.
+Tools: `list_deck`, `get_card`, `check_deck`, and `render_deck`. Use the official Go SDK pinned in [go.mod](../go.mod) and explicit `inputSchema`. `flavor` enum is `rule` | `none` (`ai` is schema failure, not runtime fallback). The minimum Go version is `1.26.12` per ADR-0023.
 
-- `list_deck`: `{ path, tag?, flavor?, ecosystem?, cargo_weights?, github? }`
+- `list_deck`: `{ path, tag?, flavor?, ecosystem?, cargo_weights?, github?, include? }`
 - `get_card`: `{ name, flavor?, github? }` — public npm lookup with no Roster path
 - `check_deck`: `{ path }`
-- `render_deck`: `{ path, out?, flavor?, ecosystem?, cargo_weights?, project_label?, github? }` — writes the canonical HTML Deck to a new `.html` file under the project; `out` defaults to `deck.html` for npm or `cargo-deck.html` for Cargo and existing files are never overwritten.
+- `render_deck`: `{ path, out?, flavor?, ecosystem?, cargo_weights?, project_label?, github?, include? }` — writes the canonical HTML Deck to a new `.html` file under the project; `out` defaults to `deck.html` for npm or `cargo-deck.html` for Cargo and existing files are never overwritten.
 
 The CLI and MCP use the same pipeline. MCP project paths follow the caller's working directory. Standalone Card responses omit `version`, `tag`, and `resolved_version`.
 
@@ -143,10 +144,13 @@ Returned as `data.policy`. v1 defaults:
 |-------|--------|-----------|
 | `chaos_score_max` | `0.5` | Chaos greater than 0.5 |
 | `age_years_max` | `null` | not enforced |
-| `require_license` | `true` | license empty after successful fetch |
+| `require_license` | `true` | license empty or entirely Unicode whitespace after successful fetch |
 | `fail_on_fetch_errors` | `false` | never flag solely for fetch errors |
 
 Degraded Cards (non-empty `errors`) are not flagged for Chaos, age, or license.
+
+After removing control and format characters, treat a whitespace-only npm license
+as missing. Preserve the remaining text of a nonblank declaration.
 
 Requires ADR-0010, ADR-0003.
 
@@ -157,7 +161,20 @@ Ignore differently capitalized fields, including in workspace manifests.
 For example, `Dependencies` cannot add to or clear `dependencies`, and
 `Version` cannot supply a lockfile pin.
 
-Reads the root `package.json` and, when available, the adjacent root `package-lock.json`. Rejects manifest files larger than 4 MiB. Reads at most 64 MiB of lockfile data. Ordinary Scan, Check, and MCP ignore `workspaces` and nested manifests. The parser emits directs from `dependencies`, `devDependencies`, `optionalDependencies`, in Tag order and sorted by name within each Tag. Skips `peerDependencies` and `bundledDependencies`. Duplicate name: first Tag in order `dependencies`, `devDependencies`, `optionalDependencies`. Supports npm package-lock formats 1, 2, and 3; other formats and lockfile errors leave `resolved_version` empty and do not prevent parsing the manifest. Only exact root entries for manifest dependencies can populate `resolved_version`; nested/transitive entries never add Cards or set a direct version. `version` is always the declared string. See [ADR-0027](adr/0027-direct-lockfile-version-enrichment.md).
+Reject duplicate direct dependency groups or duplicate package names within a
+group after decoding JSON escapes. Workspace scans also reject repeated
+`name` or `workspaces` keys. Names shared across groups keep the existing
+Tag priority. These errors stop assessment before any registry requests.
+
+A duplicate recognized lockfile header field or malformed JSON invalidates
+all pins. For a well-formed table, omit just the affected pin for repeated
+direct entries, duplicate or non-string versions, or whitespace-only versions.
+Preserve nonblank strings exactly. For v2/v3 a present `link` must occur once
+and be the literal `false` to allow a pin. Ignore `link` in v1. These rules
+never change the declared version or remove a Card. See
+[ADR-0039](adr/0039-unambiguous-npm-inputs.md).
+
+Reads the root `package.json` and, when available, the adjacent root `package-lock.json`. Rejects manifest files larger than 4 MiB. Reads at most 64 MiB of lockfile data. Ordinary Scan, Check, and MCP ignore `workspaces` and nested manifests. The parser emits directs from `dependencies`, `devDependencies`, `optionalDependencies`, in Tag order and sorted by name within each Tag. Peer and bundled declarations stay outside the direct Roster. Duplicate name: first Tag in order `dependencies`, `devDependencies`, `optionalDependencies`. Supports npm package-lock formats 1, 2, and 3; other formats and lockfile errors leave `resolved_version` empty and do not prevent parsing the manifest. Only exact root entries for manifest dependencies can populate `resolved_version`; nested/transitive entries never add Cards or set a direct version. `version` is always the declared string. See [ADR-0027](adr/0027-direct-lockfile-version-enrichment.md).
 
 Requires ADR-0002, ADR-0011.
 
@@ -257,6 +274,76 @@ UTF-8 bytes, no control characters or blank labels. Do not infer labels
 from local paths. Preserve the Cargo package name and version separately.
 Without a label retain the original heading. Never use labels in assessments,
 cache keys, lookups, policy, filenames or structured results.
+## Dependency appendix
+
+[ADR-0034](adr/0034-opt-in-dependency-appendix.md) accepts root peer and
+bundled declarations only. Published v1.1.0 does not include this option.
+
+- Use `scan --include peer`, `--include bundled` or one comma-separated
+  pair in either order. Reject an empty, repeated or unknown selection,
+  including `transitive`. Reject the option on Check, with `--workspaces`
+  or with `--ecosystem cargo`.
+- MCP `list_deck` and `render_deck` accept optional `include`, an array of
+  one or two unique strings from `peer` and `bundled`. A list Tag filter
+  applies only to direct Cards. The appendix describes the entire root.
+  Reject `include` with Cargo before reading the project or writing output.
+- Without a selection, ignore these declarations, omit `additional` and
+  preserve default HTML. Read the selected fields from the same 4 MiB
+  manifest snapshot as the Roster. Never assess appendix rows, follow
+  their values as paths or URLs, or add registry or cache requests.
+
+### Declaration rules
+
+1. Emit one `peer` row per valid `peerDependencies` name and string range.
+   Read `peerDependenciesMeta[name].optional`. An absent flag means false.
+   For invalid metadata, keep the range, omit `optional` and warn. Metadata
+   alone creates no peer.
+2. Accept `bundleDependencies` and `bundledDependencies`. Arrays name
+   packages. True selects the keys in `dependencies` only. False selects
+   none. Compare normalized sets when both spellings occur. If they differ,
+   warn and omit bundled rows. Ignore duplicates within a set. Use the
+   direct Roster's winning declaration if present. Keep unmatched names
+   with no version and warn. Do not infer versions from peers or lockfiles.
+3. Use the supported npm name validation. Skip invalid names and invalid
+   peer requirements. Omit bundled requirements containing control
+   characters. Report malformed selected fields and entries with fixed
+   warnings. Keep valid rows from the same category. Preserve overlap
+   across roles and the direct Roster. Sort peers before bundled entries,
+   then by exact name in ascending byte order.
+
+### Output and limits
+
+Scan JSON and `list_deck` add `data.additional` only on opt-in. Keep
+schema `1.1` by default and `1.3` with GitHub enrichment. Only direct Cards
+can trigger GitHub lookups. Example for an optional peer with no bundled declarations:
+
+```json
+{
+  "entries": [
+    {"kind":"peer","name":"@demo/host","declared_version":"^2","optional":true,"source":"package.json"}
+  ],
+  "coverage": {"peer":"complete","bundled":"complete"},
+  "warnings": []
+}
+```
+
+Use arrays even when empty. Coverage contains only requested categories.
+A missing declaration group is complete and empty. A warning makes that
+category `partial`. Warnings are deduplicated strings. Omit empty
+`declared_version` values. Only peers carry `optional`. No appendix rows
+have a Tag, Rarity, Chaos, Flavor or Check outcome.
+
+Limit the combined entries to 2,000 and each bundle set to 2,000 names.
+Enforce the row limit before assessment. Cap the complete opt-in HTML at
+512 KiB (524,288 bytes), measured after escaping. This byte cap does not
+apply to JSON or ordinary Decks. On overflow return CLI exit 2 or an MCP
+tool error without partial stdout, target creation or replacement. Keep
+existing file protections. Warnings alone do not fail the request.
+
+Show the declarations in keyboard-accessible disclosure sections below the
+Cards. Preserve Atlas totals and direct filters. The Scan success message
+and `render_deck` metadata count only direct Cards. Report the full HTML
+byte count. The existing workspace and default size contracts still apply.
 
 ## Workspace Deck
 
@@ -352,7 +439,8 @@ dependencies remain degraded Cards with the existing Scan exit behavior.
   Default to `workspace-deck.html` beside the root manifest. `--out -` emits
   HTML on stdout. File output uses atomic replacement and reports
   `Wrote <path> (N cards)` on stderr. Count all Cards, including local references.
-  Reject the path of any input manifest or the adjacent root lockfile.
+  Reject the path of any input manifest or the adjacent root npm lockfile.
+  Reserve `Cargo.toml` and `Cargo.lock` beside each selected manifest, even when absent.
   Reject aliases of those files, including symlinks, hard links, and junctions.
   Check before assessment and again immediately before replacement.
 - The HTML uses the canonical escaped Card markup and embedded assets.
@@ -420,6 +508,17 @@ Exercise Linux, macOS, and Windows filesystems.
 ## Registry
 
 For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Only complete published version keys are eligible. If stable versions have equal precedence because only build metadata differs, use the lexicographically first key for the fallback. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version` and any lockfile pin in `resolved_version`. The registry lookup neither uses nor sets `resolved_version`. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
+
+Prefer the selected version's nonblank `license` string. Otherwise use that
+version's legacy `licenses` array. Read only exact `type` string fields, apply
+the same character filtering, trim surrounding whitespace, discard blank and
+duplicate values, and join the remaining values in order with ` OR `. Ignore
+URLs and malformed entries. Leave the license empty if neither source supplies
+a declaration. Cache the resulting string without the legacy array.
+
+Fresh older cache entries remain usable until expiry. If any version lacks
+a license in an expired entry that predates this fallback, request the full
+document without its ETag once. A CLI `--no-cache` run bypasses old entries.
 
 Require one complete npm metadata JSON document with a versions object. Discard a cached document without this object before conditional refresh. Reject extra values or non-whitespace after the document. A timeout or transport failure while reading the body keeps its `timeout` or `network` kind and a fixed diagnostic.
 

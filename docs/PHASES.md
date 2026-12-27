@@ -41,7 +41,7 @@ passed on that closure commit.
 - New Unix cache directories use owner-only permissions. Release archives
   include the Vite artwork attribution, MIT license, and trademark disclaimer.
 - Browser regression coverage checks generated HTML offline in Chromium.
-- Source builds require Go 1.26.11; release artifacts use Go 1.27.4, with
+- Source builds require Go 1.26.12; release artifacts use Go 1.27.5, with
   vulnerability scans in release preflight. See
   [ADR-0023](adr/0023-go-patched-toolchains.md).
 

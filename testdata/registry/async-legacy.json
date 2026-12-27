@@ -1,0 +1,16 @@
+{
+  "name": "async",
+  "versions": {
+    "0.9.0": {
+      "licenses": [
+        {
+          "url": "https://github.com/caolan/async/raw/master/LICENSE",
+          "type": "MIT"
+        }
+      ]
+    }
+  },
+  "time": {
+    "0.9.0": "2014-05-16T10:20:22.247Z"
+  }
+}
