@@ -3,7 +3,7 @@ name: Verify release access
 on:
   workflow_dispatch:
   push:
-    branches: [codex/depdeck-publisher-access]
+    branches: [main]
     paths: ['.github/workflows/publisher-access.yml']
 
 permissions: {}
@@ -15,8 +15,7 @@ jobs:
       github.repository == 'pragatikumari0927/depdeck' &&
       github.actor_id == github.repository_owner_id &&
       github.triggering_actor == github.actor &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/codex/depdeck-publisher-access'))
+      github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
