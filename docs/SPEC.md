@@ -509,6 +509,17 @@ Exercise Linux, macOS, and Windows filesystems.
 
 For npm metadata, select `dist-tags.latest` only when it is published and satisfies the declared range. Otherwise select the highest matching stable version. A prerelease is selected only when `latest` explicitly names it and the range allows it under npm's same major, minor, and patch rule. Only complete published version keys are eligible. If stable versions have equal precedence because only build metadata differs, use the lexicographically first key for the fallback. Read `license` and `last_publish` from the selected version; `last_publish` means its publish time at assessment, not the document modification time. Preserve the declared version in `version` and any lockfile pin in `resolved_version`. The registry lookup neither uses nor sets `resolved_version`. Unsupported declarations produce npm `parse` errors; no match produces npm `not_found`.
 
+Prefer the selected version's nonblank `license` string. Otherwise use that
+version's legacy `licenses` array. Read only exact `type` string fields, apply
+the same character filtering, trim surrounding whitespace, discard blank and
+duplicate values, and join the remaining values in order with ` OR `. Ignore
+URLs and malformed entries. Leave the license empty if neither source supplies
+a declaration. Cache the resulting string without the legacy array.
+
+Fresh older cache entries remain usable until expiry. If any version lacks
+a license in an expired entry that predates this fallback, request the full
+document without its ETag once. A CLI `--no-cache` run bypasses old entries.
+
 Require one complete npm metadata JSON document with a versions object. Discard a cached document without this object before conditional refresh. Reject extra values or non-whitespace after the document. A timeout or transport failure while reading the body keeps its `timeout` or `network` kind and a fixed diagnostic.
 
 Stream successful npm metadata JSON and retain only the fields used for version selection, license, last_publish, and unpacked size. Bound the bytes read from a metadata response to 128 MiB and the retained metadata document to 32 MiB. Bound downloads response bodies to 256 KiB. Classify non-200 responses by status without reading their bodies. A 304 refreshes a valid stale metadata entry. Reject cross-origin and scheme-changing redirects, and allow at most ten same-origin redirects.
