@@ -144,10 +144,13 @@ Returned as `data.policy`. v1 defaults:
 |-------|--------|-----------|
 | `chaos_score_max` | `0.5` | Chaos greater than 0.5 |
 | `age_years_max` | `null` | not enforced |
-| `require_license` | `true` | license empty after successful fetch |
+| `require_license` | `true` | license empty or entirely Unicode whitespace after successful fetch |
 | `fail_on_fetch_errors` | `false` | never flag solely for fetch errors |
 
 Degraded Cards (non-empty `errors`) are not flagged for Chaos, age, or license.
+
+After removing control and format characters, treat a whitespace-only npm license
+as missing. Preserve the remaining text of a nonblank declaration.
 
 Requires ADR-0010, ADR-0003.
 

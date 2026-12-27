@@ -650,6 +650,9 @@ func licenseString(raw json.RawMessage) string {
 			}
 			return r
 		}, s)
+		if strings.TrimSpace(s) == "" {
+			return ""
+		}
 		return s
 	}
 	return ""
