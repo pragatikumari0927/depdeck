@@ -2,8 +2,7 @@
 
 The [README](../../README.md) uses the Pixel Archive hero, current demo, a
 mobile screenshot, and a plain-language architecture diagram. The [testing guide](../TESTING.md#pixel-archive-verification)
-records historical offline fixture and browser checks; that write-up still
-describes an earlier demo capture.
+records historical offline fixture and browser checks.
 
 | Asset | Use |
 | --- | --- |
