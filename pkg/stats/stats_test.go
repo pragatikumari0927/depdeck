@@ -280,3 +280,21 @@ func names(deps []types.Dependency) []string {
 	}
 	return out
 }
+
+func TestFlaggedRequiresNonblankLicense(t *testing.T) {
+	t.Parallel()
+	deps := []types.Dependency{
+		{Name: "ascii", License: " \t "},
+		{Name: "unicode", License: "\u00a0\u2003"},
+		{Name: "declared", License: " MIT "},
+	}
+	policy := DefaultPolicy()
+	pass, flagged, _ := Flagged(deps, policy)
+	if pass || len(flagged) != 2 || flagged[0].Name != "ascii" || flagged[1].Name != "unicode" {
+		t.Fatalf("pass = %v, flagged = %v", pass, flagged)
+	}
+	policy.RequireLicense = false
+	if pass, flagged, _ := Flagged(deps, policy); !pass || len(flagged) != 0 {
+		t.Fatalf("disabled license policy flagged %v", flagged)
+	}
+}

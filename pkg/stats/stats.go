@@ -2,6 +2,7 @@
 package stats
 
 import (
+	"strings"
 	"time"
 
 	"github.com/pragatikumari0927/depdeck/pkg/types"
@@ -99,7 +100,7 @@ func Flagged(deps []types.Dependency, p types.CheckPolicy) (bool, []types.Depend
 			flagged = append(flagged, d)
 			continue
 		}
-		if p.RequireLicense && d.License == "" {
+		if p.RequireLicense && strings.TrimSpace(d.License) == "" {
 			flagged = append(flagged, d)
 		}
 	}
