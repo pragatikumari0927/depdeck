@@ -40,7 +40,7 @@ func runWorkspaceScan(ctx context.Context, path, target string, jsonMode bool, o
 	var fileTarget string
 	var validate func() error
 	if !jsonMode && target != "-" {
-		fileTarget, validate, err = prepareOutput(ctx, target, project.Inputs, true)
+		fileTarget, validate, err = prepareOutput(ctx, target, npmOutputInputs(project.Inputs), true)
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2

@@ -106,7 +106,7 @@ Flags for npm `scan` and `check`: `--json`, `--flavor` (default `rule`), `--no-c
 - `--json`: envelope on stdout; no HTML file.
 - Default `scan`: write HTML; one line on stderr `Wrote <path> (N cards)`, where `<path>` is the output file.
 - Plain `check` writes one human-readable verdict line to stdout. `--json` carries the stable reason codes. Fetch warnings go to stderr.
-- File output may replace a previous Deck. Protect the input manifest and the adjacent root `package-lock.json`, including aliases. Reserve the lockfile path even when it is absent. Check before assessment and again before atomic replacement. See [Workspace outputs](#outputs) for the additional member manifests.
+- File output may replace a previous Deck. Protect the input manifest and adjacent `package-lock.json`, `Cargo.toml` and `Cargo.lock`, including aliases. Reserve these adjacent paths even when absent. Check before assessment and again before atomic replacement. See [Workspace outputs](#outputs) for the additional member manifests.
 - No `--both`.
 - `--flavor=ai`: exit `2`; stderr contains `ai` and `v1.1`; no rule Flavor; no HTML.
 
@@ -436,7 +436,8 @@ dependencies remain degraded Cards with the existing Scan exit behavior.
   Default to `workspace-deck.html` beside the root manifest. `--out -` emits
   HTML on stdout. File output uses atomic replacement and reports
   `Wrote <path> (N cards)` on stderr. Count all Cards, including local references.
-  Reject the path of any input manifest or the adjacent root lockfile.
+  Reject the path of any input manifest or the adjacent root npm lockfile.
+  Reserve `Cargo.toml` and `Cargo.lock` beside each selected manifest, even when absent.
   Reject aliases of those files, including symlinks, hard links, and junctions.
   Check before assessment and again immediately before replacement.
 - The HTML uses the canonical escaped Card markup and embedded assets.

@@ -246,7 +246,7 @@ func Run(ctx context.Context, args []string, opt pipeline.Options, stdout, stder
 			target = filepath.Join(filepath.Dir(project.Manifest.Path), "deck.html")
 		}
 		inputs := []parser.WorkspaceInput{project.Manifest, project.Lockfile}
-		fileTarget, validate, err = prepareOutput(ctx, target, inputs, false)
+		fileTarget, validate, err = prepareOutput(ctx, target, npmOutputInputs(inputs), false)
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 2
@@ -415,6 +415,27 @@ func snapshotFile(path string) (os.FileInfo, error) {
 	return f.Stat()
 }
 
+// npmOutputInputs reserves the Cargo files beside each selected npm manifest.
+// Keep their original identities too, in case they move during assessment.
+func npmOutputInputs(inputs []parser.WorkspaceInput) []parser.WorkspaceInput {
+	protected := make([]parser.WorkspaceInput, len(inputs), 3*len(inputs))
+	copy(protected, inputs)
+	seen := make(map[string]bool)
+	for _, input := range inputs {
+		dir := filepath.Dir(input.Path)
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		for _, name := range []string{"Cargo.toml", "Cargo.lock"} {
+			path := filepath.Join(dir, name)
+			info, _ := snapshotFile(path)
+			protected = append(protected, parser.WorkspaceInput{Path: path, Info: info})
+		}
+	}
+	return protected
+}
+
 // prepareOutput protects the selected inputs before assessment and immediately
 // before replacement. Both checks and the write use the same resolved directory.
 func prepareOutput(ctx context.Context, target string, inputs []parser.WorkspaceInput, workspace bool) (string, func() error, error) {
@@ -443,13 +464,15 @@ func prepareOutput(ctx context.Context, target string, inputs []parser.Workspace
 		if workspace {
 			return fmt.Errorf("output %q would overwrite workspace input %q", path, input)
 		}
-		if filepath.Base(inputs[0].Path) == "Cargo.toml" {
-			return fmt.Errorf("output %q would overwrite project input %q", target, filepath.Base(input))
+		if filepath.Base(inputs[0].Path) != "Cargo.toml" {
+			switch input {
+			case inputs[0].Path:
+				return fmt.Errorf("output %q would overwrite the input manifest", target)
+			case inputs[1].Path:
+				return fmt.Errorf("output %q would overwrite the input lockfile", target)
+			}
 		}
-		if input == inputs[0].Path {
-			return fmt.Errorf("output %q would overwrite the input manifest", target)
-		}
-		return fmt.Errorf("output %q would overwrite the input lockfile", target)
+		return fmt.Errorf("output %q would overwrite project input %q", target, filepath.Base(input))
 	}
 	if err := validate(); err != nil {
 		return "", nil, err
