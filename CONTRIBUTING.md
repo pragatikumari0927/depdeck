@@ -1,7 +1,9 @@
 # Contributing to depdeck
 
 Depdeck turns the direct npm dependencies in a project's `package.json` into
-an HTML Deck, CLI output, or results for an MCP client.
+an HTML Deck, CLI output, or results for an MCP client. A source build of
+`main` can also read one Rust package's direct declarations from `Cargo.toml`
+offline with `depdeck scan --ecosystem cargo`.
 
 ## Before you start
 
