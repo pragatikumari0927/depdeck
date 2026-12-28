@@ -7,6 +7,10 @@ class QualityGateTests(unittest.TestCase):
     def test_all_required_jobs_must_succeed(self):
         check_results({"test": "success", "browser": "success", "security": "success"})
 
+    def test_abandoned_matrix_fails(self):
+        with self.assertRaises(SystemExit):
+            check_results({"test": "abandoned", "browser": "success", "security": "success"})
+
     def test_failed_skipped_cancelled_or_missing_jobs_fail(self):
         for state in ("failure", "skipped", "cancelled", "missing"):
             with self.subTest(state=state), self.assertRaises(SystemExit):
