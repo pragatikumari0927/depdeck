@@ -3,10 +3,11 @@
 minimum_go  the "go" line of go.mod, the minimum source-build toolchain.
 release_go  the exact compiler release-preflight.yml installs for releases.
 include     test legs: minimum and stable Go on Linux and Windows, and stable
-            Go only on macOS, so fewer jobs wait on scarce macOS arm64 runners.
+            Go on macOS (Intel for pull requests, Apple Silicon otherwise).
 """
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -28,10 +29,11 @@ def release_go(preflight):
     return versions.pop()
 
 
-def test_legs():
+def test_legs(event):
     legs = [{"os": os_name, "go": go} for os_name in ("ubuntu-latest", "windows-latest")
             for go in ("minimum", "stable")]
-    legs.append({"os": "macos-latest", "go": "stable"})
+    macos = "macos-26-intel" if event == "pull_request" else "macos-latest"
+    legs.append({"os": macos, "go": "stable"})
     return legs
 
 
@@ -40,7 +42,8 @@ def main():
     release = release_go((ROOT / ".github" / "workflows" / "release-preflight.yml").read_text())
     print(f"minimum_go={minimum}")
     print(f"release_go={release}")
-    print("include=" + json.dumps(test_legs(), separators=(",", ":")))
+    legs = test_legs(os.getenv("GITHUB_EVENT_NAME"))
+    print("include=" + json.dumps(legs, separators=(",", ":")))
 
 
 if __name__ == "__main__":
