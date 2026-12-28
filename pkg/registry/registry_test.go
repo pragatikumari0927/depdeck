@@ -868,6 +868,15 @@ func TestLicenseDropsControlCharacters(t *testing.T) {
 	}
 }
 
+// These two fixtures test the size limits, not network latency. Reading over
+// 32 MiB on a busy race/coverage builder can outlast the normal fetch deadline.
+func largeMetadataClient(t *testing.T, srv *httptest.Server, store *cache.Store) *Client {
+	t.Helper()
+	c := testClient(t, srv, store)
+	c.timeout = time.Minute
+	return c
+}
+
 func TestFetchStreamsMetadataLargerThan32MiB(t *testing.T) {
 	t.Parallel()
 	const padding = maxMetadataBody + 1
@@ -890,7 +899,7 @@ func TestFetchStreamsMetadataLargerThan32MiB(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	store := testStore(t)
-	c := testClient(t, srv, store)
+	c := largeMetadataClient(t, srv, store)
 	frozen := time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return frozen }
 
@@ -955,7 +964,7 @@ func TestFetchRejectsRetainedMetadataOverLimit(t *testing.T) {
 		_, _ = io.WriteString(w, `"}},"time":{"1.0.0":"2024-01-01T00:00:00Z"}}`)
 	}))
 	t.Cleanup(srv.Close)
-	dep, err := testClient(t, srv, testStore(t)).Fetch(context.Background(), "pkg", "*")
+	dep, err := largeMetadataClient(t, srv, testStore(t)).Fetch(context.Background(), "pkg", "*")
 	if err != nil {
 		t.Fatal(err)
 	}
