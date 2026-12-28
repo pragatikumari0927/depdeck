@@ -155,8 +155,8 @@ The test builds a temporary Deck by running
 fixture is synthetic, includes the curated `vite` artwork, generated fallback
 artwork, all five Rarity states, all three dependency groups, degraded Cards,
 and hostile package text. It does not contact npm or use a project cache. The
-test renders the ordinary, appendix and Workspace Deck fixtures twice and compares
-the output bytes before opening each Deck as a local file in Chromium. The
+test renders the ordinary, appendix, Workspace and two Cargo fixtures twice
+and compares the output bytes before opening each Deck as a local file in Chromium. The
 Workspace Deck includes a local reference and checks keyboard navigation
 between manifest sections. The appendix fixture checks keyboard disclosure,
 escaped requirements, warning visibility, the 512 KiB limit and filter
@@ -169,8 +169,14 @@ The browser check covers:
 - Requests stay within the local HTML file and embedded data URLs.
 - Runtime, Development, Optional, and All Cards filters, including hidden
   Card layout and unchanged Rarity Atlas totals.
-- On both npm Decks, typing `<SCRIPT>` in **Find by name** matches only
+- On every Deck, typing `<SCRIPT>` in **Find by name** matches only
   the Card with literal `<script>` in its name.
+- The Cargo fixtures check Runtime, Development and Build filters, fixed
+  Cargo Atlas totals, target-specific declarations, optionality and generated
+  artwork. Searching for a crate or its local alias combines with the role
+  filter. With synthetic measurements, two roles for the same crate count as
+  two Cards but share one ranking entry. Without opt-in the size rows and
+  Package weight panel stay absent.
 - At 390 CSS pixels, the reference panels start folded. Keyboard users can
   open them with Space and keep focus on the control after resizing.
 - Under every filter the root Deck shows **Package weight** with
@@ -192,10 +198,17 @@ Run the check locally with Node 24 and a Chromium executable:
 ```sh
 go run ./scripts/browser-fixture > /tmp/depdeck-browser-fixture.html
 go run ./scripts/browser-fixture --workspaces > /tmp/depdeck-workspace-fixture.html
+go run ./scripts/browser-fixture --cargo > /tmp/depdeck-cargo-fixture.html
+go run ./scripts/browser-fixture --cargo-weights > /tmp/depdeck-cargo-weights.html
 node scripts/verify-deck-reflow.cjs /path/to/chromium
 ```
 
-The browser test generates its own disposable fixture files. The two
+Set `DEPDECK_SCREENSHOT_DIR` to save full-page PNGs of both Cargo fixtures
+at 390 and 1440 CSS pixels with 100% text. CI retains the four images for
+seven days as `cargo-deck-screenshots`. Review them visually alongside the
+automated geometry and interaction checks. There is no pixel comparison.
+
+The browser test generates its own disposable fixture files. The
 `go run` commands are optional for manual inspection. Use
 `node_modules/.bin/playwright` from the pinned version to install Chromium as
 shown in `.github/workflows/test.yml`. On Windows, pass the path to a local

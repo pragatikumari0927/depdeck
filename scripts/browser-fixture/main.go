@@ -58,6 +58,9 @@ func main() {
 }
 
 func renderFixture(deps []types.Dependency) error {
+	if len(os.Args) == 2 && (os.Args[1] == "--cargo" || os.Args[1] == "--cargo-weights") {
+		return renderCargoFixture(os.Args[1] == "--cargo-weights")
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--workspaces" {
 		// Exercise the opt-in rows without making the fixture contact either service.
 		deps[0].GitHub = &types.GitHub{Repository: "fixture/zero", Stars: new(int64(0))}
@@ -83,6 +86,53 @@ func renderFixture(deps []types.Dependency) error {
 		}}, os.Stdout)
 	}
 	return render.Render(deps, os.Stdout)
+}
+
+// Exercise the renderer with synthetic measurements, without reading a Cargo
+// cache. The same crate appears under two local names in different roles.
+func renderCargoFixture(weights bool) error {
+	cards := []types.CargoDeclaration{
+		{Name: "<script>alert('fixture')</script>", Package: "example", Role: "normal",
+			Requirement: "<img src=x onerror=alert(1)>", SourceKind: "git"},
+		{Name: "codec", Package: "serde", Role: "normal", Requirement: "=1.0.0", SourceKind: "registry", Optional: new(true)},
+		{Name: "vite", Package: "vite", Role: "normal", Requirement: "=2.0.0", SourceKind: "registry"},
+		{Name: "local-tests", Package: "local-tests", Role: "dev", SourceKind: "path"},
+		{Name: "test-utils", Package: "test-utils", Role: "dev", Target: "cfg(unix)", SourceKind: "workspace"},
+		{Name: "build-codec", Package: "serde", Role: "build", Requirement: "=1.0.0", SourceKind: "registry"},
+		{Name: "generator", Package: "a-very-long-renamed-build-dependency-for-narrow-screens",
+			Role: "build", Target: "cfg(windows)", SourceKind: "alternate_registry"},
+	}
+	for i := range cards {
+		card := &cards[i]
+		if card.Optional == nil && card.SourceKind != "workspace" {
+			card.Optional = new(false)
+		}
+		card.SizeStatus = "not_requested"
+		if !weights {
+			continue
+		}
+		switch card.Package {
+		case "serde":
+			card.LockedVersion = "1.0.0"
+			card.Size = &types.CargoSize{ContentBytes: 245760, ArchiveBytes: 65536}
+		case "vite":
+			card.LockedVersion = "2.0.0"
+			card.Size = &types.CargoSize{ContentBytes: 0, ArchiveBytes: 100}
+		default:
+			card.SizeStatus = "unavailable"
+			continue
+		}
+		card.SizeStatus = "verified"
+	}
+	html, err := render.Cargo(types.CargoInventory{
+		Ecosystem: "cargo", Package: types.CargoPackage{Name: "fixture-crate", Version: "1.0.0"},
+		Declarations: cards, WeightsRequested: weights,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(html)
+	return err
 }
 
 func intPtr(value int) *int { return &value }
