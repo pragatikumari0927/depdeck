@@ -18,8 +18,15 @@ Run the race check where the Go toolchain and compiler support it. Record any pl
 
 The [CI workflow](../.github/workflows/test.yml) tests the minimum and stable Go
 versions on Linux and Windows, and stable Go on macOS. The minimum comes from
-the `go.mod` `go` line. macOS runs one Go version to put fewer jobs in the
-scarce hosted macOS arm64 queue. The Linux jobs run race tests and the
+the `go.mod` `go` line.
+
+Pull requests run the native macOS suite on Intel (`macos-26-intel`) and
+cross-compile the CLI and test binaries for Apple Silicon with CGO disabled.
+This keeps PRs out of the congested arm64 queue. Pushes to `main`, tag pushes
+and manual runs still execute the suite on Apple Silicon (`macos-latest`).
+Both paths require a successful native test run. An abandoned job fails the gate.
+
+The Linux jobs run race tests and the
 stable Linux job records statement coverage. The security job runs the Node
 tests, Go lint, vulnerability scanning, and secret scanning. Vulnerability
 scanning runs govulncheck three times: on stable Go, on the `go.mod` minimum,

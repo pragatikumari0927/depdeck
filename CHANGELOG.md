@@ -34,6 +34,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Reject duplicate npm dependency groups and ambiguous entries within a
   group. Omit unreliable lockfile pins, including whitespace-only versions
   (#159).
+- Prevent npm Scan from overwriting `Cargo.toml` or `Cargo.lock` beside a
+  scanned manifest, including in workspace members (#164).
+- Treat whitespace-only npm licenses as missing in Check (#165).
+- Recover license types from the selected npm version's legacy `licenses`
+  array when it lacks a nonblank `license` string (#166).
 - Count measured Cargo Cards correctly when several roles reference the
   same crate version (#145).
 
