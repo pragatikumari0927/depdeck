@@ -40,8 +40,22 @@ within a group. These now fail explicitly. JSON field names are case-sensitive.
 Ambiguous, linked or blank lockfile pins can be omitted while the declared
 dependency remains visible. Larger lockfiles require fewer allocations.
 
-Deck writers protect input files during replacement. MCP rendering still
-requires a new destination. Scripts should check the JSON schema major
-version and read the data shape for the requested tool and options.
+In mixed npm and Rust projects, npm Scan refuses to write a Deck to
+`Cargo.toml` or `Cargo.lock` beside a scanned manifest, even if the file
+doesn't exist yet. This also applies to scanned workspace members. Choose
+a separate HTML filename for `--out`. MCP rendering still requires a new
+destination.
+
+The default license check in `depdeck check` and MCP `check_deck` can now
+give a different result. A whitespace-only `license` no longer satisfies
+the policy. If the selected npm version lacks a nonblank license string,
+Depdeck reads the `type` fields in that version's legacy `licenses` array.
+Distinct types appear in declaration order, joined by ` OR `. A usable
+legacy declaration can therefore clear a missing-license finding. Older
+cached results may persist until expiry. Use `depdeck check --no-cache`
+to reassess immediately.
+
+Scripts should check the JSON schema major version and read the data shape
+for the requested tool and options.
 
 See the [changelog](CHANGELOG.md) and [usage guide](README.md) for details.
